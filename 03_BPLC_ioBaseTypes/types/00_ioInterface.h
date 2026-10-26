@@ -40,11 +40,13 @@ typedef union
         float temperatur;
     }tempSensData;    
 
-    struct         
+    struct
     {
-        bool stateA;
-        bool stateB;
-        bool stateZ;
+        bool    stateA;
+        bool    stateB;
+        bool    stateZ;
+        bool    stepLost;       ///< Seit der letzten Uebergabe ging mindestens ein Schritt verloren
+        int16_t countDelta;     ///< Zaehlschritte seit der letzten Uebergabe, von der HAL ausgewertet
     }encoderData;
     
     uint8_t data[12];

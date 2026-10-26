@@ -46,59 +46,96 @@ void BPLC::setupHardware()
    }
 }
 void BPLC::mapIoObjectToExtensionCardChannel(IO_Interface* P_IO_OBJECT, const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR, const e_EC_CHANNEL_t CHANNEL)
-{     
+{
    switch(P_IO_OBJECT->getIoType())
    {
       case IO_TYPE__DIGITAL_COUNTER:
       case IO_TYPE__POSITION_ENCODER:
       case IO_TYPE__RPM_SENS:
+      {
          if(this->ecmForHighSpeed == nullptr)
          {
-            this->ecmForHighSpeed = new BPLC_extensionCardManager();    
+            this->ecmForHighSpeed = new BPLC_extensionCardManager();
             this->ecmForHighSpeed->setSuperiorErrorHandlerForModule(&this->systemErrorManager);
-            this->ecmForHighSpeed->begin(0, "ECM_DIN11_TASK");      
+            //Echtzeit ECM wird per INT geweckt und wartet ohne Ereignis hoechstens ECM_REALTIME_IDLE_TIMEOUT_MS_10
+            this->ecmForHighSpeed->begin(ECM_REALTIME_IDLE_TIMEOUT_MS_10, "ECM_DIN11_TASK", true);
             if(this->APP_APP.settings.device.extensionCards.debugOutputEnabled)
-            {    
+            {
                this->ecmForHighSpeed->enableECDebugOutput();
-            }    
-        
-            const bool EC_SUCCESFUL_INITIALIZED = this->ecmForHighSpeed->addNewExtensionCard(CARD, ADDR);  
-            if(!EC_SUCCESFUL_INITIALIZED)
-            {
-               this->systemErrorManager.setError(DIN11_ERROR__I2C_CONNECTION_FAILED, __FILENAME__, __LINE__);
             }
-            else
-            {
-               this->ecmForHighSpeed->mapObjectToExtensionCard(P_IO_OBJECT, CARD, ADDR, CHANNEL); 
-            }
-         }      
+         }
          else
          {
-            this->systemErrorManager.setError(ECM_ERROR__EC_NOT_DEFINED, __FILENAME__, __LINE__);
-         }                             
+            //Echtzeit ECM existiert bereits, weiteres Echtzeit Objekt dort mappen
+         }
+         //Karte wurde bereits fuer normale Eingaenge angelegt: mit allen Kanaelen in die Echtzeit ECM umhaengen,
+         //damit jede Karte nur von einer ECM gelesen wird
+         bool isCardInSlowEcm = false;
+         const bool SLOW_ECM_EXISTS = (nullptr != this->ecmForSlowSpeed);
+         if(SLOW_ECM_EXISTS)
+         {
+            isCardInSlowEcm = this->ecmForSlowSpeed->hasExtensionCard(CARD, ADDR);
+         }
+         else
+         {
+            //Ohne langsame ECM kann die Karte dort nicht liegen
+         }
+
+         if(isCardInSlowEcm)
+         {
+            volatile bool        needRealTimeProcessing = false;
+            extensionCard* const P_CARD                 = this->ecmForSlowSpeed->detachExtensionCard(CARD, ADDR, &needRealTimeProcessing);
+            this->ecmForHighSpeed->attachExtensionCard(P_CARD, needRealTimeProcessing);
+         }
+         else
+         {
+            //Karte noch nicht angelegt, mapObjectToExtensionCard legt sie in der Echtzeit ECM an
+         }
+         this->ecmForHighSpeed->mapObjectToExtensionCard(P_IO_OBJECT, CARD, ADDR, CHANNEL);
+      }
          break;
-   
+
       default:
-         if(this->ecmForSlowSpeed != nullptr)
+      {
+         //Karte liegt bereits in der Echtzeit ECM: dort mappen, sonst wuerde sie ein zweites Mal angelegt
+         bool isCardInRealTimeEcm = false;
+         const bool REAL_TIME_ECM_EXISTS = (nullptr != this->ecmForHighSpeed);
+         if(REAL_TIME_ECM_EXISTS)
+         {
+            isCardInRealTimeEcm = this->ecmForHighSpeed->hasExtensionCard(CARD, ADDR);
+         }
+         else
+         {
+            //Ohne Echtzeit ECM kann die Karte dort nicht liegen
+         }
+
+         if(isCardInRealTimeEcm)
+         {
+            this->ecmForHighSpeed->mapObjectToExtensionCard(P_IO_OBJECT, CARD, ADDR, CHANNEL);
+         }
+         else if(this->ecmForSlowSpeed != nullptr)
          {
             this->ecmForSlowSpeed->mapObjectToExtensionCard(P_IO_OBJECT, CARD, ADDR, CHANNEL);
-         }      
+         }
          else
          {
             this->systemErrorManager.setError(ECM_ERROR__EC_NOT_DEFINED, __FILENAME__, __LINE__);
          }
+      }
          break;
-   } 
+   }
 
    this->APP_APP.setup.to_setupDelay.reset();
 }
 void BPLC::tickHardware()
-{  
+{
    //I2C taktfrequenz auf 400kHz erhöhen
    if(Wire.getClock() != I2C_CLOCK_SPEED_400_KHZ)
    {
       Wire.setClock(I2C_CLOCK_SPEED_400_KHZ);
    }
+   //Diagnose der gemeinsamen INT Leitung
+   intLine_tick();
 }
 void BPLC::beep(const uint8_t BEEPS, const int BEEP_INTERVAL)
 {

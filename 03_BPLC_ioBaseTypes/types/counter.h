@@ -19,10 +19,14 @@ class counter: public IO_Interface
 	void 	            increment       (){this->count++;}	
     void 	            decrement       ()
     {
-        this->count--; 
-        if( this->count < 0)
+        //count ist vorzeichenlos, daher vor dem Verringern auf 0 pruefen
+        if(0 < this->count)
         {
-            this->count = 0;
+            this->count--;
+        }
+        else
+        {
+            //Bereits 0, nicht weiter verringern
         }
     }
     //Hal handling

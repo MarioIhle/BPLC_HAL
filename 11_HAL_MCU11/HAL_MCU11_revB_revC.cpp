@@ -1,16 +1,7 @@
 #include "HAL_MCU11.h"
 
-//Callback für Hardware Interrupt 
-volatile e_MCU_INT_ISR_t* P_ISR_STATE_MCU_REVB = nullptr;
-
-static void IRAM_ATTR INT_ISR_MCU_REV_B()
-{
-    *P_ISR_STATE_MCU_REVB = MCU_INT_ISR__NEW_INT;
-}
-HAL_MCU11_revB::HAL_MCU11_revB(volatile e_MCU_INT_ISR_t* P_ISR_STATE)
-{
-    P_ISR_STATE_MCU_REVB = P_ISR_STATE;
-}
+HAL_MCU11_revB::HAL_MCU11_revB()
+{}
 bool HAL_MCU11_revB::init(const e_EC_ADDR_t ADDR)
 {
     //Alles Initialisieren
@@ -26,10 +17,18 @@ bool HAL_MCU11_revB::init(const e_EC_ADDR_t ADDR)
     this->oenLog.loggedPinLevel = LOW;
     this->oenLog.isInitialized  = false;
 
-    //encoder
+    //encoder, A/B werden vom PCNT in Hardware gezaehlt
     pinMode(this->PIN.ENCODER_A, INPUT);
     pinMode(this->PIN.ENCODER_B, INPUT);
     pinMode(this->PIN.ENCODER_BUTTON, INPUT);
+    if(!mcu11PcntEncoder_begin(this->PIN.ENCODER_A, this->PIN.ENCODER_B))
+    {
+        this->printLog("ONBOARD ENCODER PCNT INIT FAILED", __FILENAME__, __LINE__);
+    }
+    else
+    {
+        //PCNT bereit
+    }
     //ld1-3
     pinMode(this->PIN.LD1, OUTPUT);
     pinMode(this->PIN.LD2, OUTPUT);
@@ -38,9 +37,8 @@ bool HAL_MCU11_revB::init(const e_EC_ADDR_t ADDR)
     pinMode(this->PIN.BUZZER, OUTPUT);
     //oen
     pinMode(this->PIN.OEN, OUTPUT);
-    //INT
-    pinMode(this->PIN.INT, INPUT_PULLUP);
-    attachInterrupt(this->PIN.INT, INT_ISR_MCU_REV_B, CHANGE);       
+    //INT Leitung der Erweiterungskarten
+    intLine_begin(this->PIN.INT);
     //Serielle Schnittstellen
     Serial.begin(this->baudrate.USB);       //USB
     Serial1.begin(this->baudrate.RS232, SERIAL_8N1, 32, 33);    //RS232
@@ -122,9 +120,10 @@ void HAL_MCU11_revB::tick(const bool READ_INPUTS)
         //encoder
         u_HAL_DATA_t tempbuffer;
         memset(&tempbuffer, 0, sizeof(u_HAL_DATA_t));
-        tempbuffer.encoderData.stateA = digitalRead(this->PIN.ENCODER_A);
-        tempbuffer.encoderData.stateB = digitalRead(this->PIN.ENCODER_B);
-        tempbuffer.encoderData.stateZ = digitalRead(this->PIN.ENCODER_BUTTON);
+        tempbuffer.encoderData.stateA     = digitalRead(this->PIN.ENCODER_A);
+        tempbuffer.encoderData.stateB     = digitalRead(this->PIN.ENCODER_B);
+        tempbuffer.encoderData.stateZ     = digitalRead(this->PIN.ENCODER_BUTTON);
+        tempbuffer.encoderData.countDelta = mcu11PcntEncoder_getCountDelta();
         this->p_encoder->setHalData(&tempbuffer);
         //p_oen schreiben       
         if(this->p_oen->newDataAvailable())
@@ -161,16 +160,8 @@ void HAL_MCU11_revB::tick(const bool READ_INPUTS)
         if(this->p_ld3->newDataAvailable())
         {
             analogWrite(this->PIN.LD3, this->p_ld3->getHalData().analogIoData.value);
-        } 
-        //!Super schrott fix, geht aber nicht anders
-        //Problemstellung: Interruptpins der PCF sind mitinander verbunden daher kommt es manchmal zu einem Fehlerzustand auf den PCF und die INT leitung bleibt dann low
-        //Damit die INT leitung wieder freigegeben wird, muss eine I2C kommunikation stattdinden
-        const bool INT_LINE_GOT_STUCK_LOW_DUE_TO_PCF_ERROR = (digitalRead(this->PIN.INT)== LOW);
-        if(INT_LINE_GOT_STUCK_LOW_DUE_TO_PCF_ERROR)
-        {
-            INT_ISR_MCU_REV_B();
-        }      
-    }    
+        }
+    }
 }
 void HAL_MCU11_revB::controlCommand(const e_EC_COMMAND_t COMMAND)
 {
@@ -206,10 +197,6 @@ bool HAL_MCU11_revB::tickSafety()
         errorDetected = true;
     }
     else if(this->p_oen == nullptr)
-    {
-        errorDetected = true;
-    }
-    else if(P_ISR_STATE_MCU_REVB == nullptr)
     {
         errorDetected = true;
     }

@@ -1,7 +1,13 @@
 #include "HAL_DIN11.h"
 
 HAL_DIN11::HAL_DIN11()
-{}
+{
+    this->readErrorCount = 0;
+    for(uint8_t channelIndex = 0; channelIndex < DIN11_CHANNEL_COUNT; channelIndex++)
+    {
+        quadratureDecoder_reset(&this->arrEncoderDecoder[channelIndex]);
+    }
+}
 bool HAL_DIN11::init(const e_EC_ADDR_t ADDR)
 { 
     this->bplcAddress = ADDR;
@@ -99,18 +105,22 @@ bool HAL_DIN11::mapObjectToChannel(IO_Interface* P_IO_OBJECT, const e_EC_CHANNEL
     return error;
 }
 void HAL_DIN11::tick(const bool READ_INPUTS)
-{   
-    //I2C Verbindung zyklisch prüfen
-    if(!this->tickHeartbeat())
-    {
-        this->setError(DIN11_ERROR__I2C_CONNECTION_FAILED, __FILENAME__, __LINE__);
-    }
+{
     //Hal ticken
-    if(this->noErrorSet())
-    {        
-        //Alle pinzustände von PCF lesen
-        this->PCF.read8();     
-        
+    //Das Lesen ersetzt den Heartbeat, ein zusaetzlicher Verbindungstest wuerde nur Buszeit kosten
+    bool areInputsRead = false;
+    const bool NO_ERROR_SET = this->noErrorSet();
+    if(NO_ERROR_SET)
+    {
+        areInputsRead = this->tickReadInputs();
+    }
+    else
+    {
+        //Karte im Fehlerzustand, nicht lesen
+    }
+
+    if(areInputsRead)
+    {
         for(uint8_t CH = 0; CH < DIN11_CHANNEL_COUNT; CH++)
         {      
             if(this->channels.get(CH) != nullptr)
@@ -132,11 +142,18 @@ void HAL_DIN11::tick(const bool READ_INPUTS)
 
                     case IO_TYPE__HMI_ENCODER:
                     case IO_TYPE__POSITION_ENCODER:
+                    {
+                        memset(&tempBuffer, 0, sizeof(u_HAL_DATA_t));
                         tempBuffer.encoderData.stateA  = !PCF.read(this->PIN[CH]);          //pinstates bitweise aus Datenpaket filtern
                         tempBuffer.encoderData.stateB  = !PCF.read(this->PIN[CH + 1]);      //pinstates bitweise aus Datenpaket filtern
                         tempBuffer.encoderData.stateZ  = !PCF.read(this->PIN[CH + 2]);      //pinstates bitweise aus Datenpaket filtern
+                        //Quadratur auf den Rohpegeln auswerten, eine Entprellung wuerde bei hoher Drehzahl Schritte verschlucken
+                        const sQuadratureStep_t STEP = quadratureDecoder_update(&this->arrEncoderDecoder[CH], tempBuffer.encoderData.stateA, tempBuffer.encoderData.stateB);
+                        tempBuffer.encoderData.countDelta = STEP.countDelta;
+                        tempBuffer.encoderData.stepLost   = STEP.stepLost;
                         this->channels.get(CH)->setHalData(&tempBuffer);
                         CH += 2;//Nach break CH++ = CH3, //Sonst wird encoder 3x gelesen...
+                    }
                     break;
 
                     default:
@@ -167,4 +184,36 @@ void HAL_DIN11::controlCommand(const e_EC_COMMAND_t COMMAND)
             this->disableErrordetection(__FILENAME__, __LINE__);
         break;
     }
+}
+/**
+ * @brief Liest alle Pins des PCF und ueberwacht dabei die I2C Verbindung.
+ * Erst nach DIN11_MAX_READ_ERRORS_3 aufeinanderfolgenden Fehlern wird ein Verbindungsfehler gesetzt,
+ * einzelne Stoerungen auf dem Bus fuehren damit nicht zum Abschalten der Karte.
+ * @return true, wenn neue Pinzustaende gelesen wurden
+ */
+bool HAL_DIN11::tickReadInputs()
+{
+    this->PCF.read8();
+    const bool IS_READ_OK = (PCF8574_OK == this->PCF.lastError());
+
+    if(IS_READ_OK)
+    {
+        this->readErrorCount = 0;
+    }
+    else
+    {
+        this->readErrorCount++;
+
+        const bool CONNECTION_LOST = (DIN11_MAX_READ_ERRORS_3 <= this->readErrorCount);
+        if(CONNECTION_LOST)
+        {
+            this->setError(DIN11_ERROR__I2C_CONNECTION_FAILED, __FILENAME__, __LINE__);
+        }
+        else
+        {
+            //Einzelner Lesefehler, Zustaende bleiben bis zur naechsten Abtastung erhalten
+        }
+    }
+
+    return IS_READ_OK;
 }

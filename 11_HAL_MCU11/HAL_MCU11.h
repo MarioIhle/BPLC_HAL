@@ -18,15 +18,11 @@
 
 #include "Arduino.h"
 #include "HAL_interface.h"
+#include "BPLC_intLine.h"
+#include "MCU11_pcntEncoder.h"
 
 
 //#define DEBUGGING_MCU11_revA    //p_oen und Buzzer pin wird verwedet für debugging
-typedef enum
-{
-    MCU_INT_ISR__IDLE,
-    MCU_INT_ISR__NEW_INT,
-
-}e_MCU_INT_ISR_t;
 
 enum
 {
@@ -49,7 +45,7 @@ class HAL_MCU11_revA: public halInterface, private BPLC_moduleErrorHandler, priv
 {
     public:
     //Hal constructor
-                    HAL_MCU11_revA          (volatile e_MCU_INT_ISR_t* P_ISR_STATE);    
+                    HAL_MCU11_revA          ();    
     //Hal interface 
     bool            init                    (const e_EC_ADDR_t ADDR);
     bool            mapObjectToChannel      (IO_Interface* P_IO_OBJECT, const e_EC_CHANNEL_t CHANNEL);        
@@ -108,7 +104,7 @@ class HAL_MCU11_revB: public halInterface, protected BPLC_moduleErrorHandler, pr
 {
     public:
     //Hal constructor
-                    HAL_MCU11_revB          (volatile e_MCU_INT_ISR_t* P_ISR_STATE);    
+                    HAL_MCU11_revB          ();    
     //Hal interface 
     bool            init                    (const e_EC_ADDR_t ADDR);
     bool            mapObjectToChannel      (IO_Interface* P_IO_OBJECT, const e_EC_CHANNEL_t CHANNEL);        

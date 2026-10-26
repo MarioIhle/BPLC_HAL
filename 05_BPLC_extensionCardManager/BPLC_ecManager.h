@@ -12,10 +12,13 @@
 #include "HAL_TMP11.h"
 #include "HAL_PPO11.h"
 #include "HAL_NANO11.h"
+#include "BPLC_intLine.h"
 
 #ifndef ARDUINO_AVR_NANO
 #include <esp_task_wdt.h>
 #endif
+
+#define ECM_REALTIME_IDLE_TIMEOUT_MS_10 10  ///< Echtzeit ECM: maximale Wartezeit ohne INT Ereignis
 typedef enum
 {
     EC__NO_TYPE_DEFINED,
@@ -68,10 +71,14 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
     public:
                         BPLC_extensionCardManager           ();
                         ~BPLC_extensionCardManager          ();
-    void                begin                               (const uint8_t TASK_DELAY_TIME, const char* TASK_NAME);
+    void                begin                               (const uint8_t TASK_DELAY_TIME, const char* TASK_NAME, const bool WAKE_ON_INT = false);
     void                tick                                ();    
     void                mapObjectToExtensionCard            (IO_Interface* P_IO_OBJECT, const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR, const e_EC_CHANNEL_t CHANNEL);
     bool                addNewExtensionCard                 (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR);
+    bool                hasExtensionCard                    (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR);
+    extensionCard*      detachExtensionCard                 (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR, volatile bool* const cp_needRealTimeProcessing);
+    void                attachExtensionCard                 (extensionCard* const P_CARD, const bool NEED_REAL_TIME_PROCESSING);
+    void                waitForWork                         (const uint32_t MAX_WAIT_TIME_MS);
     //Modul Error Interface   
     uint8_t             getModuleErrorCount                 ()                                                      {return this->getErrorCount();}
     e_BPLC_ERROR_t      getModuleErrorCode                  (uint8_t ERROR_NUMBER)                                  {return this->getError(ERROR_NUMBER)->errorCode;}
@@ -87,17 +94,23 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
     void                startCurrentTuningMot11             (const e_EC_ADDR_t ADDR);
     void                enableECDebugOutput                 ();
 
-    private:        
+    private:
     //ExtensionCard List
-    extensionCard*      p_firstExtensionCard;    
+    extensionCard*      p_firstExtensionCard;
     void                addExtensionCardToList              (extensionCard* CARD_TO_ADD);
     extensionCard*      getExtensionCard                    (const e_EC_TYPE_t  SEARCHED_EXTENSION_CARD, const e_EC_ADDR_t ADDR);
     void                deleteExtensionCardFromList         (extensionCard* CARD_TO_DELETE_FROM_LIST);
+    bool                addNewExtensionCardUnlocked         (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR);
+    bool                removeExtensionCardFromList         (extensionCard* const P_CARD);
+    bool                lock                                (const TickType_t MAX_WAIT_TICKS = portMAX_DELAY);
+    void                unlock                              ();
 
     //Input Interrupt count
     Timeout             to_readInputs;
     Timeout             to_readInputsCooldown;
     bool                ecCardNeedRealTimeProcessing[DIN11_ADDRESS_COUNT];
+    uint32_t            lastIntEventCount;                  ///< Zuletzt verarbeiteter Stand des INT Ereigniszaehlers
+    SemaphoreHandle_t   listMutex;                          ///< Schuetzt Kartenliste und Mapping gegen den ECM Task
     String              ECM_NAME;   //Kann mehrere Instanzen geben, für Debugging sehr hilfreich
 };
 #endif
