@@ -69,6 +69,27 @@ void BPLC::mapPortToNetwork(portInterface_APP* P_PORT)
     }
     this->APP_APP.setup.to_setupDelay.reset();
 }
+/**
+ * @brief Prueft, ob die eigene Netzwerknode mit dem Bus verbunden ist.
+ * @return TRUE, wenn die Node verfuegbar ist (auch im Debugmodus), sonst FALSE.
+ */
+bool BPLC::networkConnected()
+{
+    bool isConnected = false;
+    const bool COM_NODE_DEFINED = (nullptr != this->APP_COM.p_comNode);
+
+    if(COM_NODE_DEFINED)
+    {
+        const e_COM_NODE_STATE_t NODE_STATE = this->APP_COM.p_comNode->getNodeState();
+        isConnected = ((COM_NODE_STATE__AVAILABLE == NODE_STATE)
+                    || (COM_NODE_STATE__AVAILABLE_DEBUG_MODE == NODE_STATE));
+    }
+    else
+    {
+        //Keine Netzwerknode angelegt, isConnected bleibt FALSE
+    }
+    return isConnected;
+}
 void BPLC::tickNetwork()
 {
     if(this->APP_COM.p_comNode != nullptr)

@@ -108,6 +108,7 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     void            setDeviceMode   (const e_APP_MODE_t MODE);
     bool            runUserApp      ();
     void            observeNetwork  (){this->APP_APP.settings.device.communication.observeNetworkConnection = true;}
+    bool            networkConnected();
     
     private:
     //ControlPanel
