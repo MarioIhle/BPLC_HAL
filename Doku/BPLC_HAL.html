@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BPLC_HAL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: eine Spalte wie ein Datenblatt; Kopf mit Kenndaten, dann Busrolle, Hardware, Software, Ablauf, Fehler, Inbetriebnahme. Knotenfarbe (--c) wie in der Netzwerk-Uebersicht. */
+:root {
+  --bg: #f4f6f8; --surface: #ffffff; --fg: #18212b; --muted: #5a6876; --line: #d5dce3;
+  --accent: #1f5f8b; --ok: #2e7d4f; --chip-bg: #eef2f6; --warn: #9a5b00; --warn-bg: #fff4dc;
+  --crit: #b8352a;
+  --n-hmi: #2463a8; --n-sch: #a86a00; --n-hzg: #b8352a; --n-agg: #2c7a4b; --n-bms: #6a46b8;
+  --n-s230: #0d7680; --n-efoy: #a52f78; --n-led: #66737f; --n-lib: #1f5f8b;
+  --c: var(--accent);
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161c; --surface: #19212a; --fg: #e3e9ef; --muted: #96a3b0; --line: #2c3743;
+    --accent: #6cb0e0; --ok: #4fb27a; --chip-bg: #222c37; --warn: #f0b85a; --warn-bg: #2e2412; --crit: #ec7468;
+    --n-hmi: #6aa6ea; --n-sch: #e2a43c; --n-hzg: #ec7468; --n-agg: #5cc08a; --n-bms: #a88bf0;
+    --n-s230: #3fc0c9; --n-efoy: #e57ab8; --n-led: #9aa6b1; --n-lib: #6cb0e0; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11161c; --surface: #19212a; --fg: #e3e9ef; --muted: #96a3b0; --line: #2c3743;
+  --accent: #6cb0e0; --ok: #4fb27a; --chip-bg: #222c37; --warn: #f0b85a; --warn-bg: #2e2412; --crit: #ec7468;
+  --n-hmi: #6aa6ea; --n-sch: #e2a43c; --n-hzg: #ec7468; --n-agg: #5cc08a; --n-bms: #a88bf0;
+  --n-s230: #3fc0c9; --n-efoy: #e57ab8; --n-led: #9aa6b1; --n-lib: #6cb0e0; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 64px;
+}
+.page { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(2rem, 5vw, 2.9rem); font-weight: 700; letter-spacing: .01em; color: var(--c); }
+h2 { font-size: 1.6rem; font-weight: 600; }
+h3 { font-size: 1.15rem; font-weight: 600; }
+p { margin: 0; max-width: 72ch; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code, .mono { font-family: var(--font-mono); font-size: .86em; }
+.label { font-family: var(--font-display); font-weight: 600; text-transform: uppercase; letter-spacing: .09em; font-size: .78rem; color: var(--muted); }
+section { display: flex; flex-direction: column; gap: 16px; }
+.section-head { display: flex; flex-direction: column; gap: 6px; }
+.section-head p { color: var(--muted); }
+ul, ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 4px; max-width: 76ch; }
+
+/* Navigation ueber alle BertaNet-Dokus */
+nav.repos { display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: .82rem; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+nav.repos a { text-decoration: none; color: var(--muted); padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+nav.repos a:hover { color: var(--fg); border-color: var(--muted); }
+nav.repos a[aria-current="page"] { color: var(--fg); border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); font-weight: 600; }
+nav.repos .sep { color: var(--line); padding: 2px 0; }
+
+/* Kopf */
+header { display: flex; flex-direction: column; gap: 14px; }
+.specs { display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 4px; }
+.spec { display: flex; flex-direction: column; min-width: 0; }
+.spec b { font-family: var(--font-mono); font-weight: 600; font-size: .95rem; font-variant-numeric: tabular-nums; }
+
+/* Tabellen */
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--font-display); font-weight: 600; text-transform: uppercase; letter-spacing: .07em; font-size: .74rem; color: var(--muted); }
+tbody tr:last-child td { border-bottom: 0; }
+td.num, td.port { font-family: var(--font-mono); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td code { color: var(--muted); font-size: .78rem; }
+tr.group td { background: var(--chip-bg); font-family: var(--font-display); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; color: var(--muted); padding-block: 5px; }
+.dir { font: 600 .74rem var(--font-mono); padding: 0 6px; border-radius: 3px; border: 1px solid currentColor; white-space: nowrap; }
+.dir-in { color: var(--accent); }
+.dir-out { color: var(--ok); }
+.dir-io { color: var(--warn); }
+
+/* Module */
+.modules { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.module { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.module .path { font-family: var(--font-mono); font-size: .78rem; color: var(--muted); overflow-wrap: anywhere; }
+.module p, .module li { font-size: .9rem; }
+
+/* Ablauf / Zustaende */
+.states { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.state { font: 600 .82rem var(--font-mono); border: 1px solid var(--c); color: var(--c); background: var(--surface); padding: 3px 10px; border-radius: 4px; }
+.arrow { color: var(--muted); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: .9rem; margin: 0; }
+.kv dt { font-family: var(--font-mono); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kv dd { margin: 0; min-width: 0; }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; }
+.two-col > div { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+
+/* Code */
+pre { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-family: var(--font-mono); font-size: .82rem; line-height: 1.5; }
+
+/* Hinweise */
+.note { background: var(--warn-bg); border-left: 3px solid var(--warn); padding: 10px 14px; font-size: .9rem; border-radius: 0 4px 4px 0; max-width: 90ch; }
+.note b { color: var(--warn); }
+.safety { border-left: 3px solid var(--crit); padding: 2px 0 2px 12px; display: flex; flex-direction: column; gap: 4px; }
+.safety b { color: var(--crit); }
+footer { color: var(--muted); font-size: .82rem; border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 560px) { .kv { grid-template-columns: 1fr; gap: 0 0; } .kv dd { padding-bottom: 6px; } }
+</style>
+<body style="--c: var(--n-lib)">
+<div class="page">
+
+<!-- Navigation: in jeder Seite identisch, nur aria-current an der eigenen Seite setzen.
+     Pfade relativ ab <Repo>/Doku/<Repo>.html -->
+<nav class="repos" aria-label="BertaNet-Dokumentation">
+  <a href="../../BertaNetwork/bertaNetUebersicht.html">Netzwerk-Übersicht</a>
+  <span class="sep">|</span>
+  <a href="../../BertaHMI/Doku/BertaHMI.html">HMI</a>
+  <a href="../../BertaSchaltschrank/Doku/BertaSchaltschrank.html">Schaltschrank</a>
+  <a href="../../BertaHeizung/Doku/BertaHeizung.html">Heizung</a>
+  <a href="../../Aggregator/Doku/Aggregator.html">Aggregat</a>
+  <a href="../../BertaBMS/Doku/BertaBMS.html">BMS</a>
+  <a href="../../BertaSchaltschrank230V/Doku/BertaSchaltschrank230V.html">Schaltschrank 230 V</a>
+  <a href="../../BertaEfoyControl/Doku/BertaEfoyControl.html">EFOY</a>
+  <a href="../../BertaRolladen/Doku/BertaRolladen.html">Rollladen</a>
+  <span class="sep">|</span>
+  <a href="../../BertaNetPorts/Doku/BertaNetPorts.html">BertaNetPorts</a>
+  <a href="../../BPLC_HAL/Doku/BPLC_HAL.html" aria-current="page">BPLC_HAL</a>
+</nav>
+
+<header>
+  <span class="label">Bibliothek · Hardware-Abstraktion</span>
+  <h1>BPLC_HAL</h1>
+  <p>Gemeinsame Bibliothek aller BertaNet-Knoten. Sie bringt den Applikationsrahmen <code>BPLC</code> mit Zustandsmaschine, Safe State, Watchdog, Onboard-Display und seriellem Controlpanel mit. Dazu kommen die Hardware-Abstraktion für die ESP32-Steuerung MCU11 und ihre I²C-Erweiterungskarten. Ein Knotenprojekt legt nur IO-Objekte und Ports an, ordnet sie Kartenkanälen und dem Bus zu und schreibt seine Logik in <code>loop()</code>.</p>
+  <div class="specs">
+    <div class="spec"><span class="label">Version</span><b>2.7.1</b></div>
+    <div class="spec"><span class="label">Plattform</span><b>ESP32 · MCU11 revA/B/C</b></div>
+    <div class="spec"><span class="label">Framework</span><b>Arduino · espressif32</b></div>
+    <div class="spec"><span class="label">Abhängigkeiten</span><b>BertaNetPorts 7de95d0 · Standartlibs</b></div>
+    <div class="spec"><span class="label">Feldbus</span><b>RS485 · Serial2 · 38400</b></div>
+    <div class="spec"><span class="label">Karten-Bus</span><b>I²C · 400 kHz</b></div>
+  </div>
+</header>
+
+<section id="knoten">
+  <div class="section-head">
+    <span class="label">Einstieg</span>
+    <h2>So nutzt ein Knoten die BPLC</h2>
+    <p>Ein Knoten bindet die Bibliothek per <code>lib_deps</code> mit festem Commit ein. In <code>setup()</code> ruft er <code>begin()</code> auf, ordnet IO-Objekte den Kartenkanälen und Ports dem Bus zu. In <code>loop()</code> läuft seine Logik nur, solange <code>runUserApp()</code> wahr ist. Die BPLC selbst läuft in eigenen Tasks, ein <code>tick()</code>-Aufruf in <code>loop()</code> ist nicht nötig. Beispiel: <a href="../../BertaSchaltschrank230V/Doku/BertaSchaltschrank230V.html">BertaSchaltschrank230V</a>, <code>src/main.cpp</code> (gekürzt). Die Knotenprojekte pinnen BPLC_HAL noch auf <code>b2fc7b0</code> (2.7.0), die Umstellung auf 2.7.1 folgt.</p>
+  </div>
+  <pre>; platformio.ini
+lib_deps =
+	BPLC_HAL        = https://github.com/MarioIhle/BPLC_HAL.git#b2fc7b0
+	BertaNetPorts   = https://github.com/MarioIhle/BertaNetPorts.git#7de95d0
+lib_extra_dirs =
+	C:/git/private/Standartlibs
+build_flags =
+	-I"${PROJECT_DIR}/../BertaNetwork/portDef"</pre>
+  <pre>#include &lt;Arduino.h&gt;
+#include "BPLC.h"
+#include "portDef.h"
+
+output            kuehlSchrankRelais;                                   //REL11 K1
+output            ventilatorRelais;                                     //REL11 K2
+portInterface_APP mainSwitchState (PORT_TYPE__EVENT, portIndex_mainSwitch);
+portInterface_APP ventilatorState (PORT_TYPE__EVENT, portIndex_ventilator);
+
+void setup()
+{
+  bplcBoard.begin();
+  bplcBoard.observeNetwork();               //60 s ohne Bus -&gt; Safe State
+  bplcBoard.mapPortToNetwork(&amp;mainSwitchState);
+  bplcBoard.mapPortToNetwork(&amp;ventilatorState);
+  bplcBoard.mapIoObjectToExtensionCardChannel(&amp;kuehlSchrankRelais, EC__REL11revA, EC_ADDR_1, EC_CHANNEL_1);
+  bplcBoard.mapIoObjectToExtensionCardChannel(&amp;ventilatorRelais,   EC__REL11revA, EC_ADDR_1, EC_CHANNEL_2);
+}
+
+void loop()
+{
+  if(bplcBoard.runUserApp())
+  {
+    const bool MAIN_SWITCH_ON = mainSwitchState.getValue().BOOL;
+    ventilatorRelais.setState(MAIN_SWITCH_ON &amp;&amp; ventilatorState.getValue().BOOL);
+  }
+}</pre>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Aufruf an <code>bplcBoard</code></th><th>Zweck</th></tr></thead>
+      <tbody>
+        <tr><td><code>begin()</code></td><td>Flash laden, Tasks starten, MCU und Display einrichten, Bus starten. Einmal in <code>setup()</code>.</td></tr>
+        <tr><td><code>mapIoObjectToExtensionCardChannel(&amp;obj, karte, EC_ADDR_n, EC_CHANNEL_n)</code></td><td>IO-Objekt einem Kanal zuordnen. Die Karte wird beim ersten Zugriff angelegt und geprüft.</td></tr>
+        <tr><td><code>mapPortToNetwork(&amp;port)</code></td><td>Port beim BertaNet anmelden. Ohne gesetzte Device Address entsteht Fehler 6.</td></tr>
+        <tr><td><code>observeNetwork()</code></td><td>Busüberwachung einschalten (nur im RAM, nicht im Flash)</td></tr>
+        <tr><td><code>runUserApp()</code></td><td>wahr nur im Zustand <code>RUN</code></td></tr>
+        <tr><td><code>networkConnected()</code></td><td>wahr, wenn die eigene Node <code>AVAILABLE</code> oder <code>AVAILABLE_DEBUG_MODE</code> ist. Wird im Aggregat genutzt (<code>EngineControl</code>).</td></tr>
+        <tr><td><code>getDeviceMode()</code> / <code>setDeviceMode()</code></td><td>Zustand lesen/setzen. Aus dem Safe State heraus kann die Applikation den Zustand nicht ändern.</td></tr>
+        <tr><td><code>beep(anzahl, ms)</code></td><td>Buzzer, nur wenn er in den Einstellungen freigegeben ist</td></tr>
+        <tr><td><code>getVDip(vDIP_n)</code> / <code>setVDip()</code></td><td>8 virtuelle DIP-Schalter (int16), am OLED einstellbar, nur im RAM</td></tr>
+        <tr><td><code>getEncoder()</code></td><td>Zeiger auf den Onboard-Encoder der MCU11</td></tr>
+        <tr><td><code>resetDeviceParameter()</code></td><td>Flash löschen und neu starten</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note"><b>Hinweis:</b> <code>bplcBoard</code> ist in <code>BPLC.h</code> als <code>static BPLC bplcBoard;</code> angelegt. Jede .cpp-Datei, die <code>BPLC.h</code> einbindet, hat damit ihre eigene Instanz. Module außerhalb von <code>main.cpp</code> bekommen deshalb einen Zeiger übergeben, wie im Aggregat (<code>Applikation.begin(&amp;bplcBoard)</code>).</div>
+</section>
+
+<section id="schichten">
+  <div class="section-head">
+    <span class="label">Aufbau</span>
+    <h2>Schichten</h2>
+    <p>Die Ordner sind nach Schichten nummeriert. 00–05 sind der Applikationsrahmen und gemeinsame Dienste, 10 die Schnittstelle zu den Karten, 11–19 je eine HAL pro Karte. <code>include/</code> enthält nur Weiterleitungs-Header für die öffentlichen Dateien.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Ordner</th><th>Inhalt</th><th>Wichtige Typen</th></tr></thead>
+      <tbody>
+        <tr class="group"><td colspan="3">Applikationsrahmen</td></tr>
+        <tr><td><code>00_BPLC_applikation</code></td><td>Klasse <code>BPLC</code>, aufgeteilt in <code>01__mainApplication</code> (Tasks, Zustände), <code>02__onboardHmi</code> (OLED, Encoder), <code>03__controlpanel</code> (Serial-Befehle), <code>04__deviceParameter</code> (Flash), <code>05__errorDetection</code>, <code>06__ioManager</code> (Kanalzuordnung), <code>07__network</code> (BertaNet)</td><td><code>BPLC</code>, <code>e_APP_MODE_t</code>, <code>e_V_DIP_t</code></td></tr>
+        <tr><td><code>01_BPLC_errorManager</code></td><td>Fehlercodes, Fehlerspeicher je Modul mit Weiterleitung an den Systemspeicher</td><td><code>e_BPLC_ERROR_t</code>, <code>BPLC_moduleErrorHandler</code></td></tr>
+        <tr><td><code>02_BPLC_controlInterface</code></td><td>Empfang der 4-Byte-Befehle über USB-Serial, <code>SystemControl.ptp</code> mit vorbereiteten Befehlen</td><td><code>BPLC_controlInterface</code>, <code>u_BPLC_PLI_COMMAND_t</code></td></tr>
+        <tr><td><code>03_BPLC_ioBaseTypes</code></td><td>IO-Objekte der Applikation (<code>types/*.h</code>), Kanaltabelle der Karten</td><td><code>IO_Interface</code>, <code>u_HAL_DATA_t</code>, <code>BPLC_channelMap</code></td></tr>
+        <tr><td><code>04_BPLC_logPrint</code></td><td>Einheitliche Logausgaben auf Serial (Log, Fehler gesetzt/zurückgesetzt, Reset-Grund, RAM)</td><td><code>BPLC_logPrint</code></td></tr>
+        <tr><td><code>05_BPLC_extensionCardManager</code></td><td>Liste der Karten, eigener Task, Interrupt-gesteuertes Lesen der Eingangskarten</td><td><code>BPLC_extensionCardManager</code>, <code>e_EC_TYPE_t</code></td></tr>
+        <tr class="group"><td colspan="3">Kartenschnittstelle</td></tr>
+        <tr><td><code>10_HAL_interface</code></td><td>Gemeinsame Schnittstelle aller Karten-HALs</td><td><code>halInterface</code>, <code>e_EC_ADDR_t</code>, <code>e_EC_CHANNEL_t</code>, <code>e_EC_COMMAND_t</code></td></tr>
+        <tr><td><code>10_BPLC_I2C_Node</code></td><td>Eigenes I²C-Rahmenprotokoll für Karten mit eigenem Prozessor (MOT11, NANO11), max. 32 Byte je Rahmen</td><td><code>I2C_BPLC_Master</code>, <code>I2C_BPLC_Slave</code></td></tr>
+        <tr class="group"><td colspan="3">Karten-HALs</td></tr>
+        <tr><td><code>11_HAL_MCU11</code></td><td>Steuerung selbst: Encoder, LEDs, Buzzer, OEN, INT; OLED-Menü</td><td><code>HAL_MCU11_revA</code>, <code>HAL_MCU11_revB</code>, <code>OLED_MCU11</code></td></tr>
+        <tr><td><code>12_HAL_AIN11</code> … <code>19_HAL_NANO11</code></td><td>Je eine HAL für AIN11, DIN11, DO11, REL11, MOT11, TMP11, PPO11, NANO11 (dort zusätzlich <code>LIB_NANO11</code> für den Atmega auf der Karte)</td><td><code>HAL_xxx11</code></td></tr>
+        <tr class="group"><td colspan="3">Build</td></tr>
+        <tr><td><code>scripts/generate_build_metadata.py</code></td><td>Erzeugt beim Bauen <code>build_metadata.h</code> mit Version und Commits</td><td>–</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="ablauf">
+  <div class="section-head">
+    <span class="label">Lebenszyklus</span>
+    <h2>Start, Tasks und Zustände</h2>
+    <p><code>begin()</code> öffnet USB-Serial mit 115200 Baud, lädt die Einstellungen aus dem Flash und richtet die Module in dieser Reihenfolge ein: Applikation (startet <code>bplcTask</code>, <code>Wire.begin()</code>), HMI, Hardware, Netzwerk, Fehlererkennung, Controlpanel. Ist danach ein Fehler gesetzt, geht die BPLC sofort in den Safe State.</p>
+  </div>
+  <div class="states" style="--c: var(--n-lib)">
+    <span class="state">INIT</span><span class="arrow">→ 500 ms nach letzter Zuordnung →</span><span class="state">RUN</span><span class="arrow">⇄</span><span class="state">STOP</span>
+  </div>
+  <div class="states" style="--c: var(--crit)">
+    <span class="arrow">jeder gesetzte Fehler →</span><span class="state">SAFE_STATE</span>
+  </div>
+  <div class="two-col">
+    <div>
+      <h3>Zustände</h3>
+      <dl class="kv">
+        <dt>INIT</dt><dd>Wartet 500 ms. Jeder Aufruf von <code>mapIoObjectToExtensionCardChannel()</code> oder <code>mapPortToNetwork()</code> startet die Wartezeit neu, erst dann folgt <code>RUN</code>. In INIT prüft der BPLC-Takt nur diese Wartezeit. Fehlererkennung, Controlpanel und OLED laufen erst ab RUN, STOP oder SAFE_STATE. Kartentask und Bus-Task laufen schon.</dd>
+        <dt>RUN</dt><dd>OEN an, LD1 pulsiert (500/500 ms), ein kurzer Piep. <code>runUserApp()</code> ist wahr.</dd>
+        <dt>STOP</dt><dd>OEN aus, LD1 blinkt 500/500 ms, ein Piep von 500 ms. Applikation steht.</dd>
+        <dt>SAFE_STATE</dt><dd>OEN aus, LD1 blinkt schnell (100/100 ms), LD3 blinkt den Fehlercode (Anzahl Blinks, 500 ms, 1500 ms Pause), Buzzer 3× alle 30 s.</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Tasks</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Task</th><th>Core</th><th>Takt</th><th>WDT</th><th>Erzeugt</th></tr></thead>
+          <tbody>
+            <tr><td><code>loopTask</code></td><td class="num">1</td><td>Arduino</td><td>–</td><td>Arduino-Kern, für <code>loop()</code></td></tr>
+            <tr><td><code>bplcTask</code></td><td class="num">1</td><td>5 ms</td><td>2 s</td><td><code>begin()</code></td></tr>
+            <tr><td><code>ECM_GENERAL_TASK</code></td><td class="num">0</td><td>5 ms</td><td>1 s</td><td><code>begin()</code> → <code>setupHardware()</code></td></tr>
+            <tr><td><code>ECM_DIN11_TASK</code></td><td class="num">0</td><td>0 ms</td><td>1 s</td><td>bei Zuordnung des ersten Zählers, Drehzahlsensors oder Positionsencoders</td></tr>
+            <tr><td><code>comTask</code></td><td class="num">1</td><td>ohne Pause</td><td>2 s</td><td><code>setupNetwork()</code>, nur bei Device Address ≠ 0</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="safety"><b>Safe State</b><p>Jeder Fehler im Systemspeicher führt im nächsten BPLC-Takt in den Safe State. Die BPLC nimmt OEN zurück. Die IO-Objekte behalten zwar ihre Werte, aber OEN schaltet die Ausgänge der Erweiterungskarten hardwareseitig ab (bestätigt). Die Applikation läuft nicht mehr, weil <code>runUserApp()</code> falsch ist. Aus dem Safe State kommt man nur über Fehler zurücksetzen und danach RUN (OLED-Menü oder Controlpanel <code>0x01</code>, dann <code>0x11</code>).</p></div>
+  <div class="safety"><b>Watchdog</b><p>Der Task-Watchdog läuft mit Panic, ein hängender Task löst also einen Reset aus. Der Idle-Watchdog von Core 0 wird im ECM-Task abgeschaltet. Ein Soft-Reset (Controlpanel, Adresswechsel, „Reset all nodes“ vom Bus) läuft so: LD1 und Buzzer 20× 50 ms, nach 1,5 s folgt <code>abort()</code>.</p></div>
+  <div class="note"><b>Offen:</b> Die Timeout-Zeit des Task-Watchdogs gilt für den ganzen ESP32. Die Tasks setzen sie mit <code>esp_task_wdt_init()</code> nacheinander auf 2 s und 1 s. Welcher Wert am Ende gilt, hängt von der Startreihenfolge ab.</div>
+</section>
+
+<section id="hardware">
+  <div class="section-head">
+    <span class="label">Hardware</span>
+    <h2>MCU11 und Erweiterungskarten</h2>
+    <p>Die MCU11 ist immer Karte <code>EC_ADDR_1</code> ihres Typs. Ihr Typ (revA, revB oder revC) steht nicht im Code, sondern wird einmal per Controlpanel in den Flash geschrieben. Alle anderen Karten hängen am I²C-Bus. Welche Adresse eine Karte hat, legt der Jumper bzw. DIP-Schalter auf der Karte fest. Im Code steht die Tabelle <code>EC_ADDR_n</code> → I²C-Adresse. Jede Karte wird beim Start geprüft und danach alle 5 s per Heartbeat (<code>I2C_check</code>).</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Karte</th><th>Funktion / Baustein</th><th>Kanäle und IO-Typen</th><th>I²C-Adresse für EC_ADDR_1, 2, 3, 4</th><th>Besonderheiten</th></tr></thead>
+      <tbody>
+        <tr><td><b>MCU11</b><br><code>EC__MCU11revA/B/C</code></td><td>ESP32-Steuerung</td><td>Encoder, Buzzer, OEN, LD1–LD3 (belegt die BPLC selbst)</td><td>– (onboard), OLED 0x3C</td><td>USB 115200, RS232 <code>Serial1</code> 38400 (RX 32, TX 33), RS485 <code>Serial2</code> 38400, DE/RE GPIO 4; Unterschiede der Revisionen siehe unten</td></tr>
+        <tr><td><b>AIN11</b></td><td>4 analoge Eingänge, ADS1115 (16 Bit)</td><td>4 × <code>analogInput</code></td><td class="num">0x48, 0x49, 0x4A, 0x4B</td><td>Verstärkung fest 2/3 (±6,144 V). Kanal → ADC-Eingang 1→2, 2→3, 3→1, 4→0</td></tr>
+        <tr><td><b>DIN11</b></td><td>8 digitale Eingänge, PCF8574</td><td>8 × <code>digitalInput</code>, <code>counter</code>, <code>rpmSensor</code>; <code>hmiEncoder</code>/<code>positionEncoder</code> belegen 3 Kanäle (A, B, Z) ab Kanal 1–6</td><td class="num">0x20, 0x22, 0x21, 0x23</td><td>Eingänge invertiert gelesen (<code>!PCF.read</code>). Interrupt-Leitung zur MCU (INT, GPIO 35)</td></tr>
+        <tr><td><b>DO11</b></td><td>8 Ausgänge mit Low- und High-Side-MOSFET, PCA9685</td><td>8 × <code>output</code> als PULL, PUSH, PUSH_PULL, PUSH_PULL_INVERT; <code>servoMotor</code></td><td class="num">0x43, 0x42, 0x41, 0x40</td><td>PWM 200 Hz, mit Servo 25 Hz für die ganze Karte. Totzeit 100 von 4096. Wert 0–255 → 0–4095</td></tr>
+        <tr><td><b>REL11</b></td><td>3 Relais, PCF8574</td><td>3 × <code>output</code> (nur <code>OUTPUT_PUSH</code>)</td><td class="num">0x24, 0x26, 0x25, 0x28</td><td>Relais an, wenn Wert &gt; 0. Beim Start alle aus</td></tr>
+        <tr><td><b>MOT11</b></td><td>DC-Motortreiber mit eigenem Controller</td><td>1 × <code>dcDrive</code></td><td class="num">0xA1, 0xA2, 0xA3, 0xA4</td><td>Eigenes I²C-Protokoll (<code>I2C_BPLC_Master</code>). Fahrbefehl bei Änderung, Status und Strom alle 2,5 s. Die MOT11-Firmware nutzt dieselbe Fehlercode-Liste.</td></tr>
+        <tr><td><b>TMP11</b></td><td>4 Temperatureingänge, MCP342x (18 Bit)</td><td>4 × <code>TempSens</code> als PT100, PT1000 (PTC angelegt, ohne Umrechnung)</td><td class="num">0x6E, 0x6C, 0x6A, 0x68</td><td>Werte für 5 V Versorgung abgestimmt, über USB (4,7 V) weichen sie ab. Nach Änderung am DIP-Schalter Versorgung neu starten: Der MCP liest die Adresspins nur beim Einschalten.</td></tr>
+        <tr><td><b>PPO11</b></td><td>8 Push-Pull-Ausgänge, PCA9685</td><td>8 × <code>output</code> als PULL, PUSH, PUSH_PULL, PUSH_PULL_INVERT</td><td class="num">0x47, 0x46, 0x45, 0x44</td><td>PWM 200 Hz, Totzeit 100. Keine Servos</td></tr>
+        <tr><td><b>NANO11</b></td><td>Arduino Nano (Atmega) als frei belegbare IO-Karte</td><td>8 Kanäle, alle IO-Typen</td><td class="num">0xB0 … 0xB9 (10 Adressen)</td><td>Auf dem Nano läuft <code>LIB_NANO11</code>: OEN-Eingang Pin 8, INT-Ausgang Pin 9 (Puls bei neuen Daten). Digitale Eingänge liest der Master nur im Lesefenster nach einem INT. <code>e_EC_ADDR_t</code> reicht nur bis <code>EC_ADDR_8</code>.</td></tr>
+        <tr><td><b>FUSE11 / FUSE12</b></td><td>–</td><td>–</td><td>–</td><td>Nur im Enum <code>e_EC_TYPE_t</code> vorhanden, ohne HAL. Wer eine dieser Karten anlegt, landet in <code>abort()</code> („CARD NOT KNOWN“).</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note"><b>Offen:</b> Welche Jumper- bzw. DIP-Stellung zu <code>EC_ADDR_1</code>…<code>4</code> gehört, steht nicht im Code. Drei Adressen fallen auf: 0x28 (REL11, Adresse 4) liegt außerhalb des PCF8574-Bereichs 0x20–0x27. 0xA1–0xA4 (MOT11) und 0xB0–0xB9 (NANO11) liegen über dem 7-Bit-Bereich (höchstens 0x7F). Wie diese Adressen auf dem Bus ankommen, ist nicht geprüft.</div>
+
+  <h3>MCU11 revA gegenüber revB/revC</h3>
+  <p>revB und revC teilen sich die Klasse <code>HAL_MCU11_revB</code>. Laut Kommentar haben sie die gleichen Pins, nur das Layout ist anders.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Merkmal</th><th>revA (<code>HAL_MCU11_revA</code>)</th><th>revB / revC (<code>HAL_MCU11_revB</code>)</th></tr></thead>
+      <tbody>
+        <tr><td>OEN-Pin</td><td class="num">GPIO 13</td><td class="num">GPIO 2</td></tr>
+        <tr><td>OEN-Polarität</td><td>HIGH = aktiv (Zustand wird direkt geschrieben)</td><td>HIGH = aktiv. Seit <code>d126266</code> ohne Invertierung, vorher als NPN-Pull-up-Schaltung behandelt (LOW = aktiv)</td></tr>
+        <tr><td>OEN-Log</td><td>–</td><td>Liest den Pin zurück und loggt Soll und Pegel bei jeder Änderung, bei Abweichung „PIN WEICHT VON SOLL AB“</td></tr>
+        <tr><td>Buzzer-Pin</td><td class="num">GPIO 15</td><td class="num">GPIO 5</td></tr>
+        <tr><td>INT-Interrupt</td><td>GPIO 35, fallende Flanke</td><td>GPIO 35, beide Flanken</td></tr>
+        <tr><td>Hängende INT-Leitung</td><td>Ersatz-Interrupt, wenn INT LOW ist, auch wenn ein MCU-Objekt fehlt</td><td>Wie revA, aber nur wenn alle MCU-Objekte zugeordnet sind</td></tr>
+        <tr><td>Debug-Schalter</td><td><code>DEBUGGING_MCU11_revA</code> legt OEN und Buzzer auf GPIO 25 (LD3)</td><td>–</td></tr>
+        <tr><td colspan="3">Gleich bei allen: Encoder A 39, B 36, Taster 34; LD1 27, LD2 26, LD3 25; Serial-Belegung wie oben</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Die „hängende INT-Leitung“ ist laut Kommentar ein Notbehelf. Die Interrupt-Ausgänge der PCF-Bausteine sind zusammengeschaltet, ein PCF kann die Leitung LOW halten, und erst eine I²C-Abfrage gibt sie wieder frei.</p>
+</section>
+
+<section id="io">
+  <div class="section-head">
+    <span class="label">IO-Basistypen</span>
+    <h2>Objekte der Applikation</h2>
+    <p>Die Applikation arbeitet nur mit diesen Objekten (<code>03_BPLC_ioBaseTypes/types/*.h</code>). Alle leiten von <code>IO_Interface</code> ab. Der Kartentask tauscht ihre Werte über <code>newDataAvailable()</code>, <code>getHalData()</code> und <code>setHalData()</code> mit der Hardware aus.</p>
+  </div>
+  <div class="modules">
+    <article class="module"><h3>output</h3><span class="path">types/output.h</span><p><code>output(IO_TYPE__OUTPUT_PUSH, OUTPUT_SETTING__NORMALY_OPEN, 255)</code></p><p><code>set()</code>, <code>reset()</code>, <code>setState(b)</code>, <code>setValue(0–255)</code>, <code>blinkOnce(n, ms)</code>, <code>blinkContinious(n, ms, pause)</code>, <code>fade(in, out)</code>, <code>setOnValue()</code>, <code>getState()</code>, <code>getValue()</code>. NC kehrt die Logik um. Ein laufendes <code>blinkOnce</code> wird erst zu Ende geführt.</p></article>
+    <article class="module"><h3>digitalInput</h3><span class="path">types/digitalInput.h</span><p><code>isHigh()</code>, <code>isLow()</code>, <code>getState()</code>, <code>risingEdge()</code>, <code>fallingEdge()</code>, <code>stateChanged()</code>. Die Flanken-Abfragen löschen sich beim Lesen. <code>setDebounceTime(lh, hl)</code> in ms, ab 10 ms kommt eine Warnung.</p></article>
+    <article class="module"><h3>counter</h3><span class="path">types/counter.h</span><p>Zählt steigende Flanken. <code>getCount()</code>, <code>setCount()</code>, <code>resetCount()</code>, <code>enableCounter()</code>, <code>disableCounter()</code>. Läuft im schnellen Kartentask.</p></article>
+    <article class="module"><h3>rpmSensor</h3><span class="path">types/rpmSens.h</span><p><code>begin(pulseProUmdrehung = 1, messzeit = 500 ms)</code>, <code>getRPM()</code> rechnet nach Ablauf der Messzeit neu. Läuft im schnellen Kartentask.</p></article>
+    <article class="module"><h3>hmiEncoder</h3><span class="path">types/hmiEncoder.h</span><p><code>getTurningDirection()</code> (einmalig <code>MOVEMENT__LEFT/RIGHT</code>), <code>buttonPressed()</code>, <code>buttonReleased()</code>, <code>invertTurningDirection()</code>, <code>setLogicLevel()</code>. Entprellung 10 ms. Auf MCU11 und DIN11.</p></article>
+    <article class="module"><h3>positionEncoder</h3><span class="path">types/positionEncoder.h</span><p><code>positionEncoder(pulseProUmdrehung)</code>, <code>getPositionInDegree()</code>, <code>getPositionIncrement()</code>. Z setzt den Zähler zurück. Beide Abfragen liefern derzeit immer 0, weil das Merkerbit <code>f_zIndexIsKnown</code> nirgends gesetzt wird.</p></article>
+    <article class="module"><h3>analogInput</h3><span class="path">types/analogInput.h</span><p><code>analogInput(maxSpannung = 5,0, messzeit = 1000 ms)</code>, <code>getValue()</code> (Rohwert), <code>getValueInVolt()</code>, <code>setAdcGain()</code>, <code>setAlarm()</code>, <code>isAlarmValueReached()</code>, <code>setSampleTime()</code>. Über 5 V wird der Spannungsteiler der AIN11 eingerechnet (Eingang → 4k7 → ADC → 1k2 → GND, <code>SPANNUNGSTEILER</code> = 5900.0f/1200.0f = 4,917; bis 2.7.0 durch Ganzzahldivision 4).</p></article>
+    <article class="module"><h3>TempSens</h3><span class="path">types/tempSens.h</span><p><code>TempSens(IO_TYPE__PT100 | PT1000 | PTC, messzeit)</code>, <code>getTemperature()</code>, <code>temeratureChanged()</code>.</p></article>
+    <article class="module"><h3>dcDrive</h3><span class="path">types/dcDrive.h</span><p><code>setDirectionAndSpeed(richtung, 0–255)</code>, <code>stop()</code> (merkt sich die letzten Werte), <code>start()</code> (setzt sie fort), <code>stopAndBreak()</code>, <code>getCurrent()</code>. Für MOT11.</p></article>
+    <article class="module"><h3>servoMotor</h3><span class="path">types/servoDrive.h</span><p><code>setServoPosition(grad)</code>, umgerechnet 180° → 136 und 0° → 363. <code>getPosition()</code>. Für DO11.</p></article>
+  </div>
+</section>
+
+<section id="io-manager">
+  <div class="section-head">
+    <span class="label">ioManager</span>
+    <h2>Kanalzuordnung</h2>
+    <p><code>06__ioManager.cpp</code> verteilt die Objekte auf zwei Kartenmanager (ECM). Jeder ECM führt eine Liste seiner Karten und tickt sie in einem eigenen Task auf Core 0.</p>
+  </div>
+  <div class="two-col">
+    <div>
+      <h3>Zwei Kartenmanager</h3>
+      <dl class="kv">
+        <dt>langsam</dt><dd><code>ECM_GENERAL_TASK</code>, 5 ms Pause. Bekommt die MCU11 und alle Objekte außer Zähler, Drehzahl und Positionsencoder.</dd>
+        <dt>schnell</dt><dd><code>ECM_DIN11_TASK</code>, ohne Pause. Wird beim ersten <code>counter</code>, <code>rpmSensor</code> oder <code>positionEncoder</code> angelegt. Ein zweites solches Objekt ergibt Fehler 9 (<code>ECM_ERROR__EC_NOT_DEFINED</code>). Startet seine Karte nicht, wird bei einer NANO11 Fehler 46 (<code>NANO11_ERROR__I2C_CONNECTION_FAILED</code>) gesetzt, sonst Fehler 14 (<code>DIN11_ERROR__I2C_CONNECTION_FAILED</code>).</dd>
+        <dt>INT</dt><dd>Eine Flanke auf INT öffnet ein Lesefenster von 10 ms für alle Eingangskarten, höchstens alle 100 ms. Eine DIN11 mit Zähler, Drehzahl oder Positionsencoder wird bei jedem anstehenden Interrupt gelesen.</dd>
+        <dt>Fehler</dt><dd>Eine Karte mit Eintrag im eigenen Fehlerspeicher tickt der ECM nicht mehr.</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Kanaltabelle <code>BPLC_channelMap</code></h3>
+      <p>Jede Karten-HAL hält bis zu 8 Zeiger auf IO-Objekte. Kanäle zählen ab 1 (<code>EC_CHANNEL_1</code> = Index 0). Geprüft wird in dieser Reihenfolge:</p>
+      <ol>
+        <li>Objekt fehlt → <code>…_IO_OBJECT_NOT_SUITABLE</code></li>
+        <li>Kanal außerhalb 1…Kanalzahl → <code>…_CHANNEL_OUT_OF_RANGE</code></li>
+        <li>letzter Kanal schon belegt → <code>…_ALL_CHANNELS_ALREADY_IN_USE</code></li>
+        <li>Kanal schon belegt → <code>…_CHANNEL_ALREADY_IN_USE</code></li>
+        <li>IO-Typ passt nicht zur Karte → <code>…_IO_OBJECT_NOT_SUITABLE</code></li>
+      </ol>
+      <p>Gibt es die Karte noch nicht, legt der ECM sie beim ersten Zuordnen an und prüft sie dabei. Das Log meldet jede Zuordnung mit „OBJECT MAPPED TO … SUCCESSFUL / FAILED“.</p>
+    </div>
+  </div>
+</section>
+
+<section id="bedienung">
+  <div class="section-head">
+    <span class="label">Bedienung</span>
+    <h2>Onboard-HMI: OLED, Encoder, LEDs</h2>
+    <p>Das OLED (SSD1306, 128 × 64, I²C 0x3C) wird beim Hardware-Setup gesucht. Fehlt es, arbeitet die BPLC ohne Display weiter. Bedient wird es mit dem Encoder der MCU11: drehen blättert, drücken wählt. Nach 60 s ohne Eingabe schaltet sich der Bildschirmschoner ein. Jedes Loslassen des Tasters piept. Beim Drehen piept es nur, wenn „Beep on encoder input“ eingeschaltet ist.</p>
+  </div>
+  <div class="two-col">
+    <div>
+      <h3>Menüs</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Menü</th><th>Einträge</th><th>Wirkung</th></tr></thead>
+          <tbody>
+            <tr><td><code>MODE</code></td><td>Hauptmenü</td><td>zeigt den Zustand (init, stop, running, safestate)</td></tr>
+            <tr><td><code>EDIT MODE</code></td><td>EDIT MODE, EXIT</td><td>Zustand wählen: STOP, RUN, SAFE_STATE. Wird intern gesetzt, geht also auch aus dem Safe State heraus.</td></tr>
+            <tr><td><code>BPLC ERROR</code></td><td>BPLC ERROR, EXIT</td><td>zeigt den neuesten Fehlercode, Drücken setzt alle Fehler zurück</td></tr>
+            <tr><td><code>vDIP</code></td><td>DIP1 … DIP8, EXIT</td><td>virtuelle DIP-Schalter ändern (nur RAM)</td></tr>
+            <tr><td><code>SETUP</code></td><td>BUZZER, MOT11_1 TEACHIN, EXIT</td><td>BUZZER schaltet um, wird aber nicht gespeichert. TEACHIN ist auskommentiert.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div>
+      <h3>LEDs und Buzzer</h3>
+      <dl class="kv">
+        <dt>LD1</dt><dd>Zustand: pulsiert = RUN, blinkt 500 ms = STOP, blinkt 100 ms = Safe State</dd>
+        <dt>LD2</dt><dd>Bus: pulsiert = verbunden; 100/100 ms = nicht verfügbar; 50/50 ms = Anmelden oder Resync; 100/1000 ms = Debugmodus</dd>
+        <dt>LD3</dt><dd>Im Safe State blinkt sie den Fehlercode. Ist die Fehlererkennung abgeschaltet, blinkt sie 3× schnell.</dd>
+        <dt>Buzzer</dt><dd>PWM-Wert 150, abschaltbar. Piept bei jedem Controlpanel-Befehl.</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="controlpanel">
+  <div class="section-head">
+    <span class="label">Controlpanel</span>
+    <h2>Serielle Befehle</h2>
+    <p>Über USB-Serial (115200 Baud) nimmt die BPLC Befehle mit 4 Byte an: <code>$</code> (0x24), Key, Payload, <code>%</code> (0x25). Die Datei <code>02_BPLC_controlInterface/SystemControl.ptp</code> enthält diese Befehle als Sendeliste für ein Terminalprogramm. Antworten kommen als Klartext-Log auf derselben Schnittstelle.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Bytes</th><th>Befehl</th><th>Wirkung</th><th>Flash</th></tr></thead>
+      <tbody>
+        <tr class="group"><td colspan="4">System</td></tr>
+        <tr><td class="num">24 00 00 25</td><td>Get errors</td><td>alle gesetzten Fehler ausgeben</td><td>–</td></tr>
+        <tr><td class="num">24 01 00 25</td><td>Reset all errors</td><td>Fehlerspeicher leeren (der Zustand bleibt Safe State)</td><td>–</td></tr>
+        <tr><td class="num">24 02 00 25</td><td>Get device settings</td><td>Version, Build-Commits, MCU-Typ, OLED, Einstellungen, Device Address</td><td>–</td></tr>
+        <tr><td class="num">24 03 00 25</td><td>Reset all settings</td><td>Flash löschen, Buzzer wieder an, Soft-Reset</td><td>ja</td></tr>
+        <tr><td class="num">24 05 00 25</td><td>Soft reset</td><td>Neustart nach 1,5 s</td><td>–</td></tr>
+        <tr><td class="num">24 06 00 25</td><td>Invert encoder</td><td>Drehrichtung umkehren</td><td>ja</td></tr>
+        <tr><td class="num">24 07 00 25</td><td>Buzzer on/off</td><td>Buzzer umschalten</td><td>ja</td></tr>
+        <tr><td class="num">24 08 00 25</td><td>Beep on encoder input</td><td>Piepen beim Drehen umschalten</td><td>ja</td></tr>
+        <tr><td class="num">24 09 00 25</td><td>Get RAM usage</td><td>Heap, Sketch, Flash, PSRAM</td><td>–</td></tr>
+        <tr><td class="num">24 0A 00 25</td><td>Disable error detection</td><td>Fehlererkennung aus, alle Fehler gelöscht (bis zum Neustart)</td><td>–</td></tr>
+        <tr class="group"><td colspan="4">Applikation</td></tr>
+        <tr><td class="num">24 10 00 25</td><td>Stop</td><td>Zustand STOP</td><td>–</td></tr>
+        <tr><td class="num">24 11 00 25</td><td>Run</td><td>Zustand RUN (auch aus dem Safe State)</td><td>–</td></tr>
+        <tr class="group"><td colspan="4">Kommunikation</td></tr>
+        <tr><td class="num">24 20 nn 25</td><td>Set device address</td><td><code>nn</code> = Busadresse (01 = Master). Ist noch keine Node angelegt, startet der Bus sofort (Warmstart), sonst kommt „NODE ALREADY DEFINED“. <code>00</code> schaltet den Bus ab und startet neu.</td><td>ja</td></tr>
+        <tr><td class="num">24 21 00 25</td><td>Network debug mode</td><td>Debugmodus der eigenen Node</td><td>–</td></tr>
+        <tr><td class="num">24 22 00 25</td><td>Reset all nodes</td><td>Busweiter Neustart. Auch die eigene BPLC startet neu.</td><td>–</td></tr>
+        <tr><td class="num">24 23 00 25</td><td>Observe network connection</td><td>Busüberwachung umschalten</td><td>ja</td></tr>
+        <tr class="group"><td colspan="4">Hardware</td></tr>
+        <tr><td class="num">24 29 00 25</td><td>Enable EC debug output</td><td>Debugausgabe aller Karten. Im Flash wird umgeschaltet, an den Karten nur eingeschaltet.</td><td>ja</td></tr>
+        <tr><td class="num">24 30 nn 25</td><td>Define MCU</td><td><code>00</code> = revA, <code>01</code> = revB, <code>02</code> = revC, danach Soft-Reset</td><td>ja</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note"><b>Offen:</b> Die Keys <code>0x31</code>–<code>0x3A</code> (<code>ADD_EC_…</code>) sind angelegt, aber nicht umgesetzt. Sie liefern „host command not executable!“. Key <code>0x04</code> ist ein Platzhalter. In <code>SystemControl.ptp</code> ist die Nummer 17 doppelt vergeben. Die vorbereiteten Adressbefehle gehen nur bis <code>05</code> („Slave 4“); höhere Adressen wie 6 oder 7 schickt man von Hand (<code>24 20 06 25</code>).</div>
+</section>
+
+<section id="flash">
+  <div class="section-head">
+    <span class="label">Parameter</span>
+    <h2>Einstellungen im Flash</h2>
+    <p>Die Einstellungen liegen als ein Block im NVS-Namespace <code>parameterFlash</code> unter dem Schlüssel <code>deviceSettings</code>, dazu eine CRC16 in <code>flashCRCLoByte</code> und <code>flashCRCHiByte</code>. Passt die CRC beim Start nicht, setzt die BPLC Fehler 8 und löscht den Flash. Damit sind auch MCU-Typ und Device Address weg, es folgen Fehler 1 und der Safe State.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Feld</th><th>Inhalt</th><th>gesetzt über</th></tr></thead>
+      <tbody>
+        <tr><td><code>mcuCard</code></td><td>MCU11revA/B/C</td><td>Controlpanel <code>0x30</code></td></tr>
+        <tr><td><code>bplcHalVersion</code></td><td>zuletzt gestartete BPLC_HAL-Version; bei Wechsel Log „NEW BPLC_HAL VERSION DETECTED!“</td><td>automatisch in <code>begin()</code></td></tr>
+        <tr><td><code>f_useBuzzer</code>, <code>f_beepOnEncoderInput</code>, <code>f_encoderInverted</code></td><td>Bedienung</td><td>Controlpanel <code>0x06</code>–<code>0x08</code></td></tr>
+        <tr><td><code>deviceAddress</code></td><td>Busadresse, 0 = kein Bus</td><td>Controlpanel <code>0x20</code></td></tr>
+        <tr><td><code>observeNetworkConnection</code></td><td>Busüberwachung</td><td>Controlpanel <code>0x23</code>, oder im RAM per <code>observeNetwork()</code></td></tr>
+        <tr><td><code>oledAvailable</code>, <code>debugOutputEnabled</code></td><td>Display gefunden (bei jedem Start neu ermittelt), Karten-Debug</td><td>automatisch, Controlpanel <code>0x29</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note"><b>Behoben in 2.7.1:</b> <code>saveDeviceSettings()</code> ruft kein <code>end()</code> mehr auf. <code>setupParameterFlash()</code> öffnet den NVS-Namespace nur einmal; bis 2.7.0 schloss das erste Speichern ihn, sodass jedes weitere Speichern in derselben Sitzung (z. B. ein „Define MCU“ direkt nach dem ersten Start einer neuen Version) verloren ging.</div>
+</section>
+
+<section id="netzwerk">
+  <div class="section-head">
+    <span class="label">Netzwerk</span>
+    <h2>Anbindung an BertaNet</h2>
+    <p><code>07__network.cpp</code> verbindet die BPLC mit der Bibliothek BertaNetPorts. Protokoll, Zeiten und Portmatrix stehen in der <a href="../../BertaNetwork/bertaNetUebersicht.html">Netzwerk-Übersicht</a> und bei <a href="../../BertaNetPorts/Doku/BertaNetPorts.html">BertaNetPorts</a>. Hier steht nur, was die BPLC dazu beiträgt.</p>
+  </div>
+  <dl class="kv">
+    <dt>Adresse</dt><dd>aus dem Flash (<code>deviceAddress</code>). 0 = kein Bus, 1 = <code>MasterNode</code>, sonst <code>SlaveNode</code> mit dieser Adresse</dd>
+    <dt>Schnittstelle</dt><dd><code>Serial2</code>, DE/RE an GPIO 4. Die Baudrate (38400) setzt die MCU-HAL.</dd>
+    <dt>Task</dt><dd><code>comTask</code> auf Core 1 ruft <code>tick()</code> der Node ohne Pause auf, Watchdog 2 s</dd>
+    <dt>Ports</dt><dd><code>mapPortToNetwork(&amp;port)</code> meldet einen <code>portInterface_APP</code> bei der Node an. Die Ports selbst kommen aus <code>portDef.h</code> (<code>c:\git\private\BertaNetwork\portDef\portDef.h</code>, per <code>build_flags</code>).</dd>
+    <dt>60 s</dt><dd>Mit <code>observeNetwork()</code> oder Controlpanel <code>0x23</code>: Ist die Node 60 s lang nicht <code>AVAILABLE</code>, entsteht Fehler 5 und damit der Safe State. Der Debugmodus zählt hier nicht als verbunden.</dd>
+    <dt>Status</dt><dd><code>networkConnected()</code> für die Applikation (seit <code>b2fc7b0</code>), LD2 als Anzeige</dd>
+    <dt>Reset</dt><dd>Fordert ein Teilnehmer „reset all nodes“ an, startet die BPLC per Soft-Reset neu</dd>
+  </dl>
+</section>
+
+<section id="fehler">
+  <div class="section-head">
+    <span class="label">Fehlererkennung</span>
+    <h2>Fehlerspeicher und Fehlercodes</h2>
+    <p>Jede Karten-HAL und jeder Kartenmanager hat einen eigenen Fehlerspeicher (<code>BPLC_moduleErrorHandler</code>, 10 Plätze). Neue Fehler reicht er an den Systemspeicher der BPLC weiter. Ist dort ein Fehler eingetragen, geht die BPLC in den Safe State. Derselbe Code von derselben Quelle wird nur einmal gespeichert. Der Code im Display, im LD3-Blinkmuster und im Log ist die Nummer aus <code>BPLC_errorCodes.h</code>.</p>
+  </div>
+  <div class="two-col">
+    <div>
+      <h3>Überwachungen im BPLC-Takt</h3>
+      <dl class="kv">
+        <dt>Setup</dt><dd>Ist <code>begin()</code> nicht abgeschlossen → Fehler 2</dd>
+        <dt>1000 ms</dt><dd>Laufzeitüberwachung: zählt bis 3, setzt aber keinen Fehler (auskommentiert)</dd>
+        <dt>60 s</dt><dd>Busüberwachung, siehe Netzwerk</dd>
+        <dt>5 s</dt><dd>I²C-Heartbeat jeder Karte (<code>I2C_check</code>)</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Zurücksetzen</h3>
+      <ul>
+        <li>OLED: Menü BPLC ERROR, Taster drücken</li>
+        <li>Controlpanel <code>24 01 00 25</code></li>
+        <li>Danach bleibt der Zustand Safe State, bis RUN gewählt wird (OLED EDIT MODE oder <code>24 11 00 25</code>)</li>
+        <li>Fehlererkennung ganz abschalten: <code>24 0A 00 25</code>. Gilt nur für den Systemspeicher und nur bis zum Neustart.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Code</th><th>Name</th><th>Bedeutung / Auslöser</th></tr></thead>
+      <tbody>
+        <tr class="group"><td colspan="3">BPLC / MCU</td></tr>
+        <tr><td class="num">0</td><td><code>BPLC_ERROR__NO_ERROR</code></td><td>kein Fehler</td></tr>
+        <tr><td class="num">1</td><td><code>BPLC_ERROR__NO_MCU_DEFINED</code></td><td>Kein MCU-Typ im Flash. Inbetriebnahme: Befehl <code>0x30</code></td></tr>
+        <tr><td class="num">2</td><td><code>BPLC_ERROR__BPLC_BEGIN_CALL_MISSING</code></td><td><code>begin()</code> nicht vollständig durchlaufen</td></tr>
+        <tr><td class="num">3</td><td><code>BPLC_ERROR__OLED_COMMUNICATION_FAILED</code></td><td>Nur im OLED-Objekt gespeichert, geht nicht in den Fehlerspeicher; Folge: Display wird nicht benutzt</td></tr>
+        <tr><td class="num">4</td><td><code>BPLC_ERROR__RUNNTIME</code></td><td>Setzen ist auskommentiert (Laufzeitüberwachung zählt nur)</td></tr>
+        <tr><td class="num">5</td><td><code>BPLC_ERROR__COMMUNICATION_FAILED</code></td><td>60 s keine Busverbindung, nur mit <code>observeNetwork()</code></td></tr>
+        <tr><td class="num">6</td><td><code>BPLC_ERROR__NETWORK_ADDRESS_NOT_DEFINED</code></td><td><code>mapPortToNetwork()</code> ohne gesetzte Device Address</td></tr>
+        <tr><td class="num">7</td><td><code>BPLC_ERROR__UNDEFINED_I2C_DEVICE_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">8</td><td><code>BPLC_ERROR__FLASH_PARAMETER_CORUPT</code></td><td>CRC16 der Parameter im Flash stimmt nicht, Flash wird gelöscht</td></tr>
+        <tr class="group"><td colspan="3">Extension Card Manager</td></tr>
+        <tr><td class="num">9</td><td><code>ECM_ERROR__EC_NOT_DEFINED</code></td><td>Kein ECM vorhanden oder zweites schnelles Objekt (Zähler/Encoder/Drehzahl)</td></tr>
+        <tr><td class="num">10</td><td><code>ECM_ERROR__EC_ALREADY_DEFINED</code></td><td>nicht gesetzt</td></tr>
+        <tr class="group"><td colspan="3">MCU11</td></tr>
+        <tr><td class="num">11</td><td><code>MCU11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Unbekannter MCU-Kanal</td></tr>
+        <tr><td class="num">12</td><td><code>MCU11_ERROR__CHANNEL_POINTER_NOT_SET</code></td><td>nicht gesetzt</td></tr>
+        <tr class="group"><td colspan="3">I²C-Node</td></tr>
+        <tr><td class="num">13</td><td><code>BPLC_NODE_ERROR__SLAVE_DATA_TO_BIG</code></td><td>nicht gesetzt</td></tr>
+        <tr class="group"><td colspan="3">DIN11</td></tr>
+        <tr><td class="num">14</td><td><code>DIN11_ERROR__I2C_CONNECTION_FAILED</code></td><td>Auch gesetzt, wenn die Karte für den schnellen ECM nicht startet (außer NANO11, dort Code 46)</td></tr>
+        <tr><td class="num">15</td><td><code>DIN11_ERROR__I2C_ADDRESS_OUT_OF_RANGE</code></td><td><code>EC_ADDR</code> größer als Adresstabelle der Karte</td></tr>
+        <tr><td class="num">16</td><td><code>DIN11_ERROR__UNDEFINED_DIN11_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">17</td><td><code>DIN11_ERROR__NO_CHANNEL_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">18</td><td><code>DIN11_ERROR__CHANNEL_ALREADY_IN_USE</code></td><td>Kanal ist schon belegt</td></tr>
+        <tr><td class="num">19</td><td><code>DIN11_ERROR__ALL_CHANNELS_ALREADY_IN_USE</code></td><td>Letzter Kanal ist schon belegt</td></tr>
+        <tr><td class="num">20</td><td><code>DIN11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Kanal außerhalb 1…Kanalzahl</td></tr>
+        <tr><td class="num">21</td><td><code>DIN11_ERROR__IO_OBJECT_NOT_SUITABLE</code></td><td>IO-Typ passt nicht zur Karte</td></tr>
+        <tr class="group"><td colspan="3">AIN11</td></tr>
+        <tr><td class="num">22</td><td><code>AIN11_ERROR__I2C_CONNECTION_FAILED</code></td><td>Karte antwortet nicht (Init oder zyklische Prüfung)</td></tr>
+        <tr><td class="num">23</td><td><code>AIN11_ERROR__I2C_ADDRESS_OUT_OF_RANGE</code></td><td><code>EC_ADDR</code> größer als Adresstabelle der Karte</td></tr>
+        <tr><td class="num">24</td><td><code>AIN11_ERROR__UNDEFINED_AIN11_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">25</td><td><code>AIN11_ERROR__NO_CHANNEL_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">26</td><td><code>AIN11_ERROR__CHANNEL_ALREADY_IN_USE</code></td><td>Kanal ist schon belegt</td></tr>
+        <tr><td class="num">27</td><td><code>AIN11_ERROR__ALL_CHANNELS_ALREADY_IN_USE</code></td><td>Letzter Kanal ist schon belegt</td></tr>
+        <tr><td class="num">28</td><td><code>AIN11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Kanal außerhalb 1…Kanalzahl</td></tr>
+        <tr><td class="num">29</td><td><code>AIN11_ERROR__IO_OBJECT_NOT_SUITABLE</code></td><td>IO-Typ passt nicht zur Karte</td></tr>
+        <tr class="group"><td colspan="3">REL11</td></tr>
+        <tr><td class="num">30</td><td><code>REL11_ERROR__I2C_CONNECTION_FAILED</code></td><td>Karte antwortet nicht (Init oder zyklische Prüfung)</td></tr>
+        <tr><td class="num">31</td><td><code>REL11_ERROR__I2C_ADDRESS_OUT_OF_RANGE</code></td><td><code>EC_ADDR</code> größer als Adresstabelle der Karte</td></tr>
+        <tr><td class="num">32</td><td><code>REL11_ERROR__UNDEFINED_REL11_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">33</td><td><code>REL11_ERROR__NO_CHANNEL_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">34</td><td><code>REL11_ERROR__CHANNEL_ALREADY_IN_USE</code></td><td>Kanal ist schon belegt</td></tr>
+        <tr><td class="num">35</td><td><code>REL11_ERROR__ALL_CHANNELS_ALREADY_IN_USE</code></td><td>Letzter Kanal ist schon belegt</td></tr>
+        <tr><td class="num">36</td><td><code>REL11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Kanal außerhalb 1…Kanalzahl</td></tr>
+        <tr><td class="num">37</td><td><code>REL11_ERROR__IO_OBJECT_NOT_SUITABLE</code></td><td>IO-Typ passt nicht zur Karte</td></tr>
+        <tr class="group"><td colspan="3">DO11</td></tr>
+        <tr><td class="num">38</td><td><code>DO11_ERROR__I2C_CONNECTION_FAILED</code></td><td>Karte antwortet nicht (Init oder zyklische Prüfung)</td></tr>
+        <tr><td class="num">39</td><td><code>DO11_ERROR__I2C_ADDRESS_OUT_OF_RANGE</code></td><td><code>EC_ADDR</code> größer als Adresstabelle der Karte</td></tr>
+        <tr><td class="num">40</td><td><code>DO11_ERROR__UNDEFINED_DO11_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">41</td><td><code>DO11_ERROR__NO_CHANNEL_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">42</td><td><code>DO11_ERROR__CHANNEL_ALREADY_IN_USE</code></td><td>Kanal ist schon belegt</td></tr>
+        <tr><td class="num">43</td><td><code>DO11_ERROR__ALL_CHANNELS_ALREADY_IN_USE</code></td><td>Letzter Kanal ist schon belegt</td></tr>
+        <tr><td class="num">44</td><td><code>DO11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Kanal außerhalb 1…Kanalzahl</td></tr>
+        <tr><td class="num">45</td><td><code>DO11_ERROR__IO_OBJECT_NOT_SUITABLE</code></td><td>IO-Typ passt nicht zur Karte</td></tr>
+        <tr class="group"><td colspan="3">NANO11</td></tr>
+        <tr><td class="num">46</td><td><code>NANO11_ERROR__I2C_CONNECTION_FAILED</code></td><td>Karte antwortet nicht (Init oder zyklische Prüfung), auch als Karte des schnellen ECM (seit 2.7.1)</td></tr>
+        <tr><td class="num">47</td><td><code>NANO11_ERROR__I2C_ADDRESS_OUT_OF_RANGE</code></td><td><code>EC_ADDR</code> größer als Adresstabelle der Karte</td></tr>
+        <tr><td class="num">48</td><td><code>NANO11_ERROR__UNDEFINED_NANO11_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">49</td><td><code>NANO11_ERROR__NO_CHANNEL_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">50</td><td><code>NANO11_ERROR__CHANNEL_ALREADY_IN_USE</code></td><td>Kanal ist schon belegt</td></tr>
+        <tr><td class="num">51</td><td><code>NANO11_ERROR__ALL_CHANNELS_ALREADY_IN_USE</code></td><td>Letzter Kanal ist schon belegt</td></tr>
+        <tr><td class="num">52</td><td><code>NANO11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Kanal außerhalb 1…Kanalzahl</td></tr>
+        <tr><td class="num">53</td><td><code>NANO11_ERROR__IO_OBJECT_NOT_SUITABLE</code></td><td>IO-Typ passt nicht zur Karte</td></tr>
+        <tr class="group"><td colspan="3">MOT11</td></tr>
+        <tr><td class="num">54</td><td><code>MOT11_ERROR__I2C_CONNECTION_FAILED</code></td><td>Karte antwortet nicht (Init oder zyklische Prüfung)</td></tr>
+        <tr><td class="num">55</td><td><code>MOT11_ERROR__I2C_ADDRESS_OUT_OF_RANGE</code></td><td><code>EC_ADDR</code> größer als Adresstabelle der Karte</td></tr>
+        <tr><td class="num">56</td><td><code>MOT11_ERROR__UNDEFINED_MOT11_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">57</td><td><code>MOT11_ERROR__NO_CHANNEL_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">58</td><td><code>MOT11_ERROR__CHANNEL_ALREADY_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">59</td><td><code>MOT11_ERROR__ALL_CHANNELS_ALREADY_IN_USE</code></td><td>Letzter Kanal ist schon belegt</td></tr>
+        <tr><td class="num">60</td><td><code>MOT11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Kanal außerhalb 1…Kanalzahl</td></tr>
+        <tr><td class="num">61</td><td><code>MOT11_ERROR__IO_OBJECT_NOT_SUITABLE</code></td><td>IO-Typ passt nicht zur Karte</td></tr>
+        <tr><td class="num">62</td><td><code>MOT11_ERROR__RECEIVED_DRIVE_PARAMETER_NOT_PLAUSIBLE</code></td><td>Für die MOT11-Firmware; HAL_MOT11 liest das Fehlerfeld, gibt es aber nicht weiter</td></tr>
+        <tr><td class="num">63</td><td><code>MOT11_ERROR__OVER_CURRENT</code></td><td>Für die MOT11-Firmware; HAL_MOT11 liest das Fehlerfeld, gibt es aber nicht weiter</td></tr>
+        <tr><td class="num">64</td><td><code>MOT11_ERROR__OVER_CURRENT_NOT_USED_1</code></td><td>Für die MOT11-Firmware; HAL_MOT11 liest das Fehlerfeld, gibt es aber nicht weiter</td></tr>
+        <tr><td class="num">65</td><td><code>MOT11_ERROR__OVER_CURRENT_NOT_USED_2</code></td><td>Für die MOT11-Firmware; HAL_MOT11 liest das Fehlerfeld, gibt es aber nicht weiter</td></tr>
+        <tr><td class="num">66</td><td><code>MOT11_ERROR__OVER_TEMPERATURE</code></td><td>Für die MOT11-Firmware; HAL_MOT11 liest das Fehlerfeld, gibt es aber nicht weiter</td></tr>
+        <tr><td class="num">67</td><td><code>MOT11_ERROR__CURRENT_NOT_TEACHED</code></td><td>Für die MOT11-Firmware; HAL_MOT11 liest das Fehlerfeld, gibt es aber nicht weiter</td></tr>
+        <tr><td class="num">68</td><td><code>MOT11_ERROR__OEN_DISABLED</code></td><td>Für die MOT11-Firmware; HAL_MOT11 liest das Fehlerfeld, gibt es aber nicht weiter</td></tr>
+        <tr class="group"><td colspan="3">TMP11</td></tr>
+        <tr><td class="num">69</td><td><code>TMP11_ERROR__I2C_CONNECTION_FAILED</code></td><td>Karte antwortet nicht (Init oder zyklische Prüfung)</td></tr>
+        <tr><td class="num">70</td><td><code>TMP11_ERROR__I2C_ADDRESS_OUT_OF_RANGE</code></td><td><code>EC_ADDR</code> größer als Adresstabelle der Karte</td></tr>
+        <tr><td class="num">71</td><td><code>TMP11_ERROR__UNDEFINED_TMP11_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">72</td><td><code>TMP11_ERROR__NO_CHANNEL_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">73</td><td><code>TMP11_ERROR__CHANNEL_ALREADY_IN_USE</code></td><td>Kanal ist schon belegt</td></tr>
+        <tr><td class="num">74</td><td><code>TMP11_ERROR__ALL_CHANNELS_ALREADY_IN_USE</code></td><td>Letzter Kanal ist schon belegt</td></tr>
+        <tr><td class="num">75</td><td><code>TMP11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Kanal außerhalb 1…Kanalzahl</td></tr>
+        <tr><td class="num">76</td><td><code>TMP11_ERROR__IO_OBJECT_NOT_SUITABLE</code></td><td>IO-Typ passt nicht zur Karte</td></tr>
+        <tr class="group"><td colspan="3">PPO11</td></tr>
+        <tr><td class="num">77</td><td><code>PPO11_ERROR__I2C_CONNECTION_FAILED</code></td><td>Karte antwortet nicht (Init oder zyklische Prüfung)</td></tr>
+        <tr><td class="num">78</td><td><code>PPO11_ERROR__I2C_ADDRESS_OUT_OF_RANGE</code></td><td><code>EC_ADDR</code> größer als Adresstabelle der Karte</td></tr>
+        <tr><td class="num">79</td><td><code>PPO11_ERROR__UNDEFINED_PPO11_FOUND</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">80</td><td><code>PPO11_ERROR__NO_CHANNEL_IN_USE</code></td><td>nicht gesetzt</td></tr>
+        <tr><td class="num">81</td><td><code>PPO11_ERROR__CHANNEL_ALREADY_IN_USE</code></td><td>Kanal ist schon belegt</td></tr>
+        <tr><td class="num">82</td><td><code>PPO11_ERROR__ALL_CHANNELS_ALREADY_IN_USE</code></td><td>Letzter Kanal ist schon belegt</td></tr>
+        <tr><td class="num">83</td><td><code>PPO11_ERROR__CHANNEL_OUT_OF_RANGE</code></td><td>Kanal außerhalb 1…Kanalzahl</td></tr>
+        <tr><td class="num">84</td><td><code>PPO11_ERROR__IO_OBJECT_NOT_SUITABLE</code></td><td>IO-Typ passt nicht zur Karte</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note"><b>Hinweis:</b> Der Kommentar in <code>BPLC_errorCodes.h</code> verlangt, bei jeder Änderung der Liste auch die MOT11-Firmware zu aktualisieren, sonst deutet sie die Codes falsch. „nicht gesetzt“ heißt: Der Code steht in der Liste, kein Modul der Bibliothek setzt ihn. Seit 2.7.1 setzt <code>HAL_AIN11::tick()</code> bei falschem IO-Typ Code 29 (<code>AIN11_ERROR__IO_OBJECT_NOT_SUITABLE</code>), bis 2.7.0 stand dort Code 61 (<code>MOT11_ERROR__IO_OBJECT_NOT_SUITABLE</code>).</div>
+</section>
+
+<section id="build">
+  <div class="section-head">
+    <span class="label">Build</span>
+    <h2>Einbinden, Versionieren, Inbetriebnahme</h2>
+    <p>Die Bibliothek ist eine PlatformIO-Library (<code>library.json</code>). Gebaut werden nur die Ordner aus <code>srcFilter</code>, die Include-Pfade setzt <code>flags</code>. Die Abhängigkeit BertaNetPorts ist dort auf den Commit <code>7de95d0</code> festgelegt. Die Standartlibs (<code>SpecialFunctions</code>, <code>I2C_check</code>, <code>digitalDebouncer</code>, PCF8574, PCA9685, ADS1X15, MCP342x, SSD1306/GFX) kommen über <code>lib_extra_dirs</code> des Knotenprojekts.</p>
+  </div>
+  <div class="two-col">
+    <div>
+      <h3>Build-Metadaten</h3>
+      <p><code>scripts/generate_build_metadata.py</code> läuft bei jedem Build des Knotens. Es schreibt <code>build_metadata.h</code> mit <code>BPLC_HAL_VERSION</code> (aus <code>library.json</code>), <code>BPLC_HAL_COMMIT</code>, <code>BERTANETPORTS_VERSION</code>/<code>_COMMIT</code> (aus <code>.pio/libdeps</code>) und <code>STANDARTLIBS_COMMIT</code>. Fehlt etwas, steht dort „unknown“. Die Werte zeigt Controlpanel <code>24 02 00 25</code> an.</p>
+    </div>
+    <div>
+      <h3>Inbetriebnahme eines neuen Boards</h3>
+      <ol>
+        <li>Knoten flashen, Serial-Monitor mit 115200 Baud</li>
+        <li>Beim ersten Start sind Fehler 1 und 8 zu erwarten: Der Flash ist leer, die BPLC steht im Safe State.</li>
+        <li><code>24 30 0n 25</code>: MCU-Revision setzen, das Board startet neu. Mit <code>24 02 00 25</code> prüfen und notfalls wiederholen (siehe Parameter).</li>
+        <li><code>24 20 nn 25</code>: Busadresse setzen (Liste in der Netzwerk-Übersicht)</li>
+        <li>Erneut mit <code>24 02 00 25</code> prüfen, dann neu starten (<code>24 05 00 25</code>)</li>
+        <li>Erweiterungskarten auf die Adresse jumpern, die <code>main.cpp</code> erwartet</li>
+      </ol>
+    </div>
+  </div>
+  <div class="note"><b>Tests:</b> Im Repo gibt es keine Tests und keine <code>platformio.ini</code>. Der Commit <code>95cc344</code> „unittests“ ändert nur Bibliothekscode. Gebaut und geprüft wird die Bibliothek nur über ein Knotenprojekt.</div>
+</section>
+
+<section id="offen">
+  <div class="section-head">
+    <span class="label">Offene Punkte</span>
+    <h2>Aufgaben und Auffälligkeiten</h2>
+    <p><code>Doku/tasks.txt</code> beschreibt die Tasks (siehe Tabelle oben). Weitere Punkte stammen aus dem Code.</p>
+  </div>
+  <ul>
+    <li>Laufzeitüberwachung (<code>BPLC_ERROR__RUNNTIME</code>) ist auskommentiert</li>
+    <li>Controlpanel-Keys <code>ADD_EC_…</code> (0x31–0x3A) sind ohne Funktion. FUSE11/FUSE12 haben keine HAL.</li>
+    <li>OLED SETUP: „MOT11_1 TEACHIN“ ist auskommentiert. Der BUZZER-Eintrag wird nicht gespeichert.</li>
+    <li>MOT11: Gerätestatus und Fehler der Karte werden gelesen, aber nicht ausgewertet</li>
+    <li>Nur ein schnelles Objekt (Zähler, Drehzahl, Positionsencoder) pro Knoten möglich</li>
+    <li><code>positionEncoder</code> liefert immer 0 (<code>f_zIndexIsKnown</code> wird nie gesetzt)</li>
+    <li>TMP11: PTC ist ohne Umrechnung</li>
+    <li>Behoben in 2.7.1: mehrfaches Speichern in den Flash in einer Sitzung, Spannungsteiler der AIN11 (4 statt 4,917), AIN11-Fehlercode bei falschem IO-Typ, Fehlercode des schnellen ECM bei NANO11</li>
+    <li>Jumperstellungen der Kartenadressen fehlen in der Doku. I²C-Adressen von REL11 (0x28), MOT11 und NANO11 prüfen.</li>
+    <li>Watchdog-Zeit gilt global, die Tasks setzen sie unterschiedlich (2 s / 1 s)</li>
+  </ul>
+</section>
+
+<footer>
+  <span>Stand 16.11.2026 · Commit <code>591eebe</code> · BPLC_HAL 2.7.1</span>
+  <span>Quellen: <code>library.json</code>, <code>Doku/tasks.txt</code>, <code>00_BPLC_applikation/*</code>, <code>01_BPLC_errorManager/*</code>, <code>02_BPLC_controlInterface/*</code> (inkl. <code>SystemControl.ptp</code>), <code>03_BPLC_ioBaseTypes/*</code> und <code>types/*.h</code>, <code>04_BPLC_logPrint/*</code>, <code>05_BPLC_extensionCardManager/*</code>, <code>10_BPLC_I2C_Node/*</code>, <code>10_HAL_interface/HAL_interface.h</code>, <code>11_HAL_MCU11/*</code> bis <code>19_HAL_NANO11/*</code>, <code>scripts/generate_build_metadata.py</code>, <code>git log</code>; Beispiel aus <code>BertaSchaltschrank230V/src/main.cpp</code> und <code>platformio.ini</code></span>
+</footer>
+</div>
+</body>
+</html>
