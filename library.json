@@ -13,7 +13,7 @@
     "dependencies": [
         {
             "name": "BertaNetPorts",
-            "version": "https://github.com/MarioIhle/BertaNetPorts.git#7de95d0"
+            "version": "https://github.com/MarioIhle/BertaNetPorts.git#v2.5.0"
         }
     ],
     "build": {
