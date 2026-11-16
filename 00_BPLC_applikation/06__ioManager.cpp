@@ -65,7 +65,15 @@ void BPLC::mapIoObjectToExtensionCardChannel(IO_Interface* P_IO_OBJECT, const e_
             const bool EC_SUCCESFUL_INITIALIZED = this->ecmForHighSpeed->addNewExtensionCard(CARD, ADDR);  
             if(!EC_SUCCESFUL_INITIALIZED)
             {
-               this->systemErrorManager.setError(DIN11_ERROR__I2C_CONNECTION_FAILED, __FILENAME__, __LINE__);
+               //Schnelle Eingaenge liegen auf DIN11 oder NANO11, Fehlercode der verwendeten Karte setzen
+               if(EC__NANO11revA == CARD)
+               {
+                  this->systemErrorManager.setError(NANO11_ERROR__I2C_CONNECTION_FAILED, __FILENAME__, __LINE__);
+               }
+               else
+               {
+                  this->systemErrorManager.setError(DIN11_ERROR__I2C_CONNECTION_FAILED, __FILENAME__, __LINE__);
+               }
             }
             else
             {

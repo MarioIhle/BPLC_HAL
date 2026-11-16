@@ -6,7 +6,8 @@
 #include "00_ioInterface.h"
 #include "SpecialFunctions.h"
 
-#define SPANNUNGSTEILER (5900/1200)
+//Spannungsteiler AIN11: Eingang -> 4k7 -> ADC -> 1k2 -> GND, Faktor (4700 + 1200) / 1200 = 4,917
+#define SPANNUNGSTEILER (5900.0f/1200.0f)
 
 class analogInput: public IO_Interface
 {

@@ -49,8 +49,7 @@ void BPLC::saveDeviceSettings()
 
    this->parameterFlash.putUChar("flashCRCLoByte", loByteToCheck);      
    this->parameterFlash.putUChar("flashCRCHiByte", hiByteToCheck);
-   
-   this->parameterFlash.end();
+   //Kein end(): Der Namespace wird nur einmal in setupParameterFlash() geoeffnet, weiteres Speichern waere sonst wirkungslos
    
    this->printLog("DEVICE SETTING SAVED IN FLASH!", __FILENAME__, __LINE__);
 }

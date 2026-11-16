@@ -133,7 +133,7 @@ void HAL_AIN11::tick(const bool READ_INPUTS)
                         
                         default:
                         case IO_TYPE__NOT_DEFINED:
-                            this->setError(MOT11_ERROR__IO_OBJECT_NOT_SUITABLE, __FILENAME__, __LINE__);
+                            this->setError(AIN11_ERROR__IO_OBJECT_NOT_SUITABLE, __FILENAME__, __LINE__);
                         break;               
                     }
                 }       
