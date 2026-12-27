@@ -12,13 +12,14 @@
 #include "HAL_TMP11.h"
 #include "HAL_PPO11.h"
 #include "HAL_NANO11.h"
-#ifdef BPLC_VIRTUAL_EC
 #include "HAL_VIRTUAL.h"
-#endif
+#include "diagnoseLogic.h"
 
 #ifndef ARDUINO_AVR_NANO
 #include <esp_task_wdt.h>
 #endif
+#define EC_IO_CHANNEL_MAX_8     8u      ///< Groesste Kanalzahl einer Karte (MCU11, DIN11, DO11, PPO11)
+
 typedef enum
 {
     EC__NO_TYPE_DEFINED,
@@ -46,7 +47,7 @@ typedef enum
 class extensionCard
 {    
     public:
-                            extensionCard   (){this->cardType = EC__NO_TYPE_DEFINED; this->addr = EC_ADDR_NOT_DEFINED;  this->p_next = nullptr; this->p_hal = nullptr;}
+                            extensionCard   (){this->cardType = EC__NO_TYPE_DEFINED; this->addr = EC_ADDR_NOT_DEFINED;  this->p_next = nullptr; this->p_hal = nullptr; memset(this->arrIoHash, 0, sizeof(this->arrIoHash));}
                             ~extensionCard  (){delete this->p_hal;}
     void                    setNext         (extensionCard* P_NEXT){this->p_next = P_NEXT;}
     extensionCard*          getNext         (){return this->p_next;}
@@ -56,6 +57,8 @@ class extensionCard
     e_EC_TYPE_t             getCardType     (){return this->cardType;}
     void                    setAddr         (const e_EC_ADDR_t ADDR){this->addr = ADDR;}
     e_EC_ADDR_t             getAddr         (){return this->addr;}
+    //IO-Stream: Pruefsumme der zuletzt gemeldeten Kanalzeile, um nur Aenderungen zu senden
+    uint32_t*               getIoHashes     (){return this->arrIoHash;}
 
 
     private:
@@ -63,6 +66,7 @@ class extensionCard
     halInterface*           p_hal;
     e_EC_TYPE_t             cardType; 
     e_EC_ADDR_t             addr;
+    uint32_t                arrIoHash[EC_IO_CHANNEL_MAX_8];
 };
 
 
@@ -90,6 +94,12 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
     void                startCurrentTuningMot11             (const e_EC_ADDR_t ADDR);
     void                enableECDebugOutput                 ();
     void                printExtensionCards                 ();
+    //Simulation: Karten ausser der MCU11 virtuell anlegen, nur vor dem ersten addNewExtensionCard wirksam
+    void                setSimulation                       (const bool IS_SIMULATION){this->isSimulation = IS_SIMULATION;}
+    //Diagnose und IO-Abfrage
+    void                printIoStates                       (const bool ONLY_CHANGES);
+    eDiagnoseWriteResult_t writeOutput                      (const sDiagnoseCommand_t* const CP_COMMAND);
+    void                resetAllOutputs                     ();
 
     private:        
     //ExtensionCard List
@@ -98,10 +108,12 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
     extensionCard*      getExtensionCard                    (const e_EC_TYPE_t  SEARCHED_EXTENSION_CARD, const e_EC_ADDR_t ADDR);
     void                deleteExtensionCardFromList         (extensionCard* CARD_TO_DELETE_FROM_LIST);
 
-    //Input Interrupt count
-    Timeout             to_readInputs;
-    Timeout             to_readInputsCooldown;
+    //Einlesen der DIN-Karten nach Interrupt
+    Timeout             to_readInputs;                  ///< Lesefenster, laeuft bis DIN_READ_WINDOW_MS_30 nach dem letzten Interrupt
+    Timeout             to_safetyRead;                  ///< Abstand der Lesefenster ohne Interrupt
+    uint32_t            lastIntEventCount = 0;          ///< Zuletzt von diesem ECM gesehener Stand des INT-Zaehlers
     bool                ecCardNeedRealTimeProcessing[DIN11_ADDRESS_COUNT];
     String              ECM_NAME;   //Kann mehrere Instanzen geben, für Debugging sehr hilfreich
+    bool                isSimulation = false;
 };
 #endif

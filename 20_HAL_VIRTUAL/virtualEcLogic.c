@@ -1,9 +1,7 @@
 /**
  * @file    virtualEcLogic.c
  * @brief   Logik der virtuellen Erweiterungskarten: Eingangswerte, Steuerzeilen, Impulsberechnung.
- *          Wird nur mit dem Build-Flag BPLC_VIRTUAL_EC uebersetzt.
  */
-#ifdef BPLC_VIRTUAL_EC
 //---------------------------------------------------------------------------------------
 // A - oeffentlicher Bereich
 //---------------------------------------------------------------------------------------
@@ -268,4 +266,3 @@ static bool this_parseCard(const char* const CP_NAME, volatile eVirtualEcCard_t*
     }
     return isFound;
 }
-#endif

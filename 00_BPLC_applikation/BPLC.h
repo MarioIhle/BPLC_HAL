@@ -69,6 +69,8 @@ typedef enum
     APP_MODE__STOP,        
     APP_MODE__RUN,
     APP_MODE__SAFE_STATE,
+    APP_MODE__DIAGNOSE,     //App steht, Host schreibt Ausgaenge, Eingaenge live
+    APP_MODE__SIMULATION,   //App laeuft auf virtuellen Karten, Host setzt Eingaenge
 
     APP_MODE__COUNT
 }e_APP_MODE_t;
@@ -108,6 +110,8 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     void            setDeviceMode   (const e_APP_MODE_t MODE);
     bool            runUserApp      ();
     void            observeNetwork  (){this->APP_APP.settings.device.communication.observeNetworkConnection = true;}
+    //Simulation: Karten sind virtuell (in SIMULATION gebootet)
+    bool            isSimulation    (){return this->APP_APP.operatingMode.isSimulation;}
     bool            networkConnected();
     
     private:
@@ -121,6 +125,15 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     void triggerSoftReset();
 
     void            setDeviceModeInternal(const e_APP_MODE_t MODE);
+    //Betriebsart: Diagnose, Simulation, Host-Textzeilen (08__operatingMode.cpp)
+    void            setupOperatingMode  ();
+    void            tickOperatingMode   ();
+    void            requestSimulation   (const bool IS_SIMULATION);
+    void            handleHostLine      (const String LINE);
+    void            resetAllOutputs     ();
+    void            printDeviceMode     ();
+    void            printIoStates       ();
+    void            setIoStream         (const bool IS_ENABLED);
     //DeviceSettings
     Preferences     parameterFlash;
     void            setupParameterFlash ();
@@ -132,6 +145,13 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     {
         e_APP_MODE_t   deviceMode;
         int16_t        virtualDipSwitch[vDIP_COUNT]; 
+
+        struct
+        {
+            bool    isSimulation;       ///< Karten virtuell, beim Booten aus dem Flash gelesen
+            bool    isIoStreamEnabled;  ///< Geaenderte Kanaele laufend an den Host melden
+            Timeout to_ioStream;        ///< Abstand der Stream-Meldungen
+        }operatingMode;
 
         struct 
         {

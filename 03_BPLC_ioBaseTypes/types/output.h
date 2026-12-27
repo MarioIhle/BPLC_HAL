@@ -122,6 +122,13 @@ class output: public IO_Interface, private blink
 			this->f_newDataAvailable 	= true;
 		}	
 	}
+	//Diagnose: Wert immer uebernehmen und Blinken oder Dimmen beenden, auch wenn der Wert gleich bleibt
+	void forceValue(const uint8_t VALUE)
+	{
+		this->value 				= VALUE;
+		this->mode 					= OUTPUTMODE__VALUE;
+		this->f_newDataAvailable 	= true;
+	}
 	//Gibt den Aktuelllen State zurück
 	bool getState(){return (OUTPUTMODE__ON == this->mode);}
 	//Gibt den Aktuellen Wert zurück

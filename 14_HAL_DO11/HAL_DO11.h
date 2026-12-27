@@ -25,6 +25,8 @@ class HAL_DO11: public halInterface, private BPLC_moduleErrorHandler, private BP
     bool            mapObjectToChannel      (IO_Interface* P_IO_OBJECT, const e_EC_CHANNEL_t CHANNEL);        
     void            tick                    (const bool READ_INPUTS);  
     void            controlCommand          (const e_EC_COMMAND_t COMMAND);         
+    uint8_t         getChannelCount         ()                                                          {return DO11_CHANNEL_COUNT;}
+    IO_Interface*   getChannelObject        (const uint8_t CHANNEL_INDEX)                               {return this->channels.get(CHANNEL_INDEX);}
     //Modul Error Interface   
     uint8_t         getModuleErrorCount     ()                                                          {return this->getErrorCount();}
     e_BPLC_ERROR_t  getModuleErrorCode      (uint8_t ERROR_NUMBER)                                      {return this->getError(ERROR_NUMBER)->errorCode;}

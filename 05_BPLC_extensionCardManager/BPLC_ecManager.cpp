@@ -1,5 +1,9 @@
 #include "BPLC_ecManager.h"
 
+//Einlesen der DIN-Karten nach Interrupt
+#define DIN_READ_WINDOW_MS_30       30  //Lesen bis so lange nach dem letzten Interrupt, Entpreller braucht mehrere Durchlaeufe
+#define DIN_SAFETY_READ_MS_100      100 //Lesefenster auch ohne Interrupt, korrigiert verlorene INT-Ereignisse
+
 //Für Log Prints
 String getEcName(e_EC_TYPE_t EC_TYPE)
 {
@@ -62,7 +66,6 @@ String getEcName(e_EC_TYPE_t EC_TYPE)
     }
 }
 
-#ifdef BPLC_VIRTUAL_EC
 /**
  * @brief Ordnet einem Kartentyp die virtuelle Karte zu.
  * @param CARD Kartentyp der Anwendung
@@ -104,7 +107,6 @@ static eVirtualEcCard_t getVirtualEcCard(const e_EC_TYPE_t CARD)
     }
     return virtualCard;
 }
-#endif
 
 //ECM task
 typedef struct
@@ -156,8 +158,8 @@ BPLC_extensionCardManager::BPLC_extensionCardManager()
     {
         this->ecCardNeedRealTimeProcessing[address] = false;
     }
-    this->to_readInputsCooldown.setInterval(100);    //Bei meheren DIN Karten nur die Int Karte dauerhaft lesen, die langsame alle 100ms
-    this->to_readInputs.setInterval(10);             //Wenn Interrupt errignis, dann 50ms Input Karten lesen
+    this->to_readInputs.setInterval(DIN_READ_WINDOW_MS_30);
+    this->to_safetyRead.setInterval(DIN_SAFETY_READ_MS_100);
 }
 BPLC_extensionCardManager::~BPLC_extensionCardManager()
 {
@@ -249,8 +251,8 @@ void BPLC_extensionCardManager::mapObjectToExtensionCard(IO_Interface* P_IO_OBJE
     } 
 }  
 
-//Übergreifend für alle ECM instanzen
-static volatile e_MCU_INT_ISR_t intIsrState = MCU_INT_ISR__IDLE;
+//Übergreifend für alle ECM instanzen: zaehlt die ISR der MCU11, jedes ECM vergleicht mit seinem letzten Stand
+static volatile uint32_t intEventCount = 0;
 //EC Karten Handling
 bool BPLC_extensionCardManager::addNewExtensionCard(const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR)
 {
@@ -261,25 +263,23 @@ bool BPLC_extensionCardManager::addNewExtensionCard(const e_EC_TYPE_t CARD, cons
     {
         halInterface* p_newHalInterface;
 
-#ifdef BPLC_VIRTUAL_EC
-        //Desk-HIL: jede Karte ausser der MCU11 virtuell, ohne I2C
+        //Simulation: jede Karte ausser der MCU11 virtuell, auch wenn sie vorhanden ist
         const eVirtualEcCard_t VIRTUAL_CARD = getVirtualEcCard(CARD);
-        if(VIRTUAL_EC_CARD_COUNT != VIRTUAL_CARD)
+        if(this->isSimulation && (VIRTUAL_EC_CARD_COUNT != VIRTUAL_CARD))
         {
             p_newHalInterface = new HAL_VIRTUAL(VIRTUAL_CARD);
         }
         else
-#endif
         {
         switch (CARD)
         {
             case EC__MCU11revA:
-                p_newHalInterface = new HAL_MCU11_revA(&intIsrState);  
+                p_newHalInterface = new HAL_MCU11_revA(&intEventCount);  
                 break;
 
             case EC__MCU11revB:    
             case EC__MCU11revC://Gleiches pinning, nur änderungen im Layout 
-                p_newHalInterface = new HAL_MCU11_revB(&intIsrState);               
+                p_newHalInterface = new HAL_MCU11_revB(&intEventCount);               
                 break;   
 
             case EC__AIN11revA:          
@@ -354,15 +354,21 @@ void BPLC_extensionCardManager::tick()
     {
         extensionCard*  p_extensionCardToTick       = this->p_firstExtensionCard;     
 
-        const bool NEW_INPUTSTATES_AVAILABLE    = (intIsrState != MCU_INT_ISR__IDLE);     
-        const bool COOL_DOWN_TIME_PASSED        = (this->to_readInputsCooldown.check());    
+        //Kopie, da die ISR den Zaehler jederzeit erhoehen kann
+        const uint32_t  INT_EVENT_COUNT             = intEventCount;
+        const bool      NEW_INPUTSTATES_AVAILABLE   = (INT_EVENT_COUNT != this->lastIntEventCount);
+        const bool      SAFETY_READ_DUE             = this->to_safetyRead.check();
+        this->lastIntEventCount = INT_EVENT_COUNT;
 
-        //Minimale Wartezeit für langsame DIN Cards abglaufen und neue Inputstates verfügbar
-        if(COOL_DOWN_TIME_PASSED && NEW_INPUTSTATES_AVAILABLE)
-        {    
-            intIsrState = MCU_INT_ISR__IDLE;                   
-            this->to_readInputsCooldown.reset();             
+        //Jeder neue Interrupt verlaengert das Lesefenster, damit der Entpreller nach dem letzten Prellen fertig wird
+        if(NEW_INPUTSTATES_AVAILABLE || SAFETY_READ_DUE)
+        {
             this->to_readInputs.reset();
+            this->to_safetyRead.reset();
+        }
+        else
+        {
+            //Kein Anlass, laufendes Fenster bleibt bestehen
         }
         //Inputs lesen bis Timeout abgelaufen
         const bool TIME_TO_READ_INPUTS = (!this->to_readInputs.check());
@@ -381,15 +387,17 @@ void BPLC_extensionCardManager::tick()
             {
                 switch(p_extensionCardToTick->getCardType())
                 {
-#ifndef BPLC_VIRTUAL_EC
-                    //Virtuelle DIN11 haben keinen Interrupt und werden immer getickt
                     case EC__DIN11revA:
-                        if(TICK_DIN_CARD)
+                        //Virtuelle DIN11 haben keinen Interrupt und werden immer getickt
+                        if(this->isSimulation || TICK_DIN_CARD)
                         {
                             p_halInterface->tick(false);
                         }
+                        else
+                        {
+                            //Keine neuen Eingangsdaten angezeigt
+                        }
                     break;
-#endif
 
                     default:
                         p_halInterface->tick(TICK_DIN_CARD);

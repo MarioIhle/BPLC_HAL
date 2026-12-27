@@ -1,6 +1,6 @@
 /**
  * @file    HAL_VIRTUAL.h
- * @brief   Virtuelle Erweiterungskarte fuer den Desk-HIL-Test (Build-Flag BPLC_VIRTUAL_EC).
+ * @brief   Virtuelle Erweiterungskarte fuer die Simulation (APP_MODE__SIMULATION).
  *
  *          Ersetzt jede Erweiterungskarte ausser der MCU11 ohne I2C. Ausgaenge werden bei
  *          Aenderung als Zeile auf Serial gemeldet, Eingaenge setzt der PC ueber Steuerzeilen
@@ -16,7 +16,6 @@
 #ifndef HAL_VIRTUAL_H
 #define HAL_VIRTUAL_H
 
-#ifdef BPLC_VIRTUAL_EC
 //---------------------------------------------------------------------------------------
 // A - oeffentlicher Bereich
 //---------------------------------------------------------------------------------------
@@ -33,6 +32,8 @@ class HAL_VIRTUAL: public halInterface, private BPLC_moduleErrorHandler, private
     bool            mapObjectToChannel      (IO_Interface* P_IO_OBJECT, const e_EC_CHANNEL_t CHANNEL);
     void            tick                    (const bool READ_INPUTS);
     void            controlCommand          (const e_EC_COMMAND_t COMMAND);
+    uint8_t         getChannelCount         ()                                                          {return this->getCardChannelCount();}
+    IO_Interface*   getChannelObject        (const uint8_t CHANNEL_INDEX)                               {return this->channels.get(CHANNEL_INDEX);}
     //Modul Error Interface
     uint8_t         getModuleErrorCount     ()                                                          {return this->getErrorCount();}
     e_BPLC_ERROR_t  getModuleErrorCode      (uint8_t ERROR_NUMBER)                                      {return this->getError(ERROR_NUMBER)->errorCode;}
@@ -73,5 +74,4 @@ class HAL_VIRTUAL: public halInterface, private BPLC_moduleErrorHandler, private
     HAL_VIRTUAL*        p_nextCard;
     static HAL_VIRTUAL* p_firstCard;
 };
-#endif
 #endif

@@ -18,10 +18,16 @@ typedef enum
     BPLC_PLI_KEY__GET_RAM_USAGE,
     BPLC_PLI_KEY__DISABLE_ERROR_DETECTION,
     BPLC_PLI_KEY__GET_EXTENSION_CARDS,
+    BPLC_PLI_KEY__GET_IO_STATES,
 
     //Applikation
     BPLC_PLI_KEY__DEVICE_MODE_STOP = 0x10,
     BPLC_PLI_KEY__DEVICE_MODE_RUN,    
+    BPLC_PLI_KEY__DEVICE_MODE_DIAGNOSE,
+    BPLC_PLI_KEY__DEVICE_MODE_SIMULATION,
+    BPLC_PLI_KEY__PLATZHALTER_0x14,
+    BPLC_PLI_KEY__GET_DEVICE_MODE,
+    BPLC_PLI_KEY__IO_STREAM,
 
     //Kommunikation
     BPLC_PLI_KEY__NETWORK_SET_DEVICE_ADDRESS = 0x20,
@@ -55,10 +61,19 @@ void BPLC::tickControlPanel()
 {
     if(this->hostPc.commandAvailable())
     {      
-        //Beep on Event
-        this->beep(1, 50);        
-
         const u_BPLC_PLI_COMMAND_t COMMAND = this->hostPc.getCommand();
+
+        //Beep on Event, zyklische Abfragen des Config-Tools ohne Ton
+        const bool IS_POLL = ((BPLC_PLI_KEY__GET_IO_STATES == COMMAND.command.key) || (BPLC_PLI_KEY__GET_DEVICE_MODE == COMMAND.command.key)
+                           || (BPLC_PLI_KEY__IO_STREAM == COMMAND.command.key));
+        if(!IS_POLL)
+        {
+            this->beep(1, 50);
+        }
+        else
+        {
+            //Abfrage ohne Ton
+        }
 
         switch (COMMAND.command.key)
         {
@@ -93,6 +108,11 @@ void BPLC::tickControlPanel()
                     //Kein schnelles ECM angelegt
                 }
                 Serial.println("#EC END");
+                break;
+
+            case BPLC_PLI_KEY__GET_IO_STATES:
+                //Feste Zeilenform fuer das Config-Tool, auch mit echten Karten
+                this->printIoStates();
                 break;
                 
             case BPLC_PLI_KEY__RESET_ALL_ERRORS:               
@@ -185,8 +205,27 @@ void BPLC::tickControlPanel()
                 break;
 
             case BPLC_PLI_KEY__DEVICE_MODE_RUN:
-                this->setDeviceModeInternal(APP_MODE__RUN);
+                //RUN laeuft immer mit echten Karten, aus der Simulation heraus mit Neustart
+                this->requestSimulation(false);
                 break;            
+
+            case BPLC_PLI_KEY__DEVICE_MODE_DIAGNOSE:
+                //Auch aus SAFE_STATE erlaubt, damit defekte Karten gesucht werden koennen
+                this->setDeviceModeInternal(APP_MODE__DIAGNOSE);
+                break;
+
+            case BPLC_PLI_KEY__DEVICE_MODE_SIMULATION:
+                this->requestSimulation(true);
+                break;
+
+            case BPLC_PLI_KEY__GET_DEVICE_MODE:
+                this->printDeviceMode();
+                break;
+
+            case BPLC_PLI_KEY__IO_STREAM:
+                //Payload 1 = geaenderte Kanaele laufend melden, 0 = aus
+                this->setIoStream(0 != COMMAND.command.payload);
+                break;
             
 //Kommunikation
             case BPLC_PLI_KEY__NETWORK_SET_DEVICE_ADDRESS:

@@ -82,7 +82,10 @@ void BPLC::editDeviceMode(const bool ENCODER_BUTTON_PRESSED, const e_MOVEMENT_t 
       }
       else
       {
-         this->setDeviceModeInternal((e_APP_MODE_t)this->APP_HMI.temp_ParameterStorage);
+         //RUN mit virtuellen Karten ist die Simulation
+         const bool IS_RUN_SELECTED = (APP_MODE__RUN == this->APP_HMI.temp_ParameterStorage);
+         const bool IS_SIM_RUN      = (IS_RUN_SELECTED && this->APP_APP.operatingMode.isSimulation);
+         this->setDeviceModeInternal(IS_SIM_RUN ? APP_MODE__SIMULATION : (e_APP_MODE_t)this->APP_HMI.temp_ParameterStorage);
          this->APP_HAL.oled.exitParameter();
       }
       //Cursor on "exit"
@@ -120,9 +123,10 @@ void BPLC::editDeviceMode(const bool ENCODER_BUTTON_PRESSED, const e_MOVEMENT_t 
    {
       APP_HMI.temp_ParameterStorage = APP_MODE__STOP;
    }
-   if(this->APP_HMI.temp_ParameterStorage >= APP_MODE__COUNT)
+   //Diagnose und Simulation nur ueber den Host, am Geraet wie bisher bis SAFE_STATE
+   if(this->APP_HMI.temp_ParameterStorage > APP_MODE__SAFE_STATE)
    {
-      this->APP_HMI.temp_ParameterStorage = APP_MODE__COUNT-1;
+      this->APP_HMI.temp_ParameterStorage = APP_MODE__SAFE_STATE;
    }
 
    if(this->APP_HAL.oled.parameterEntered())

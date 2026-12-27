@@ -28,10 +28,16 @@ void BPLC::tickErrorDetection()
       }
       this->APP_ERROR.runntimeControl.to_runnntime.reset();
 
-      //Auf gesetzte Errors prüfen
-      if(!this->systemErrorManager.noErrorSet())
+      //Auf gesetzte Errors prüfen, Diagnose ist auch bei Fehlern erlaubt (Fehlersuche an den Karten)
+      const bool IS_ERROR_SET   = (!this->systemErrorManager.noErrorSet());
+      const bool IS_DIAGNOSE    = (APP_MODE__DIAGNOSE == this->APP_APP.deviceMode);
+      if(IS_ERROR_SET && (!IS_DIAGNOSE))
       {
          this->setDeviceModeInternal(APP_MODE__SAFE_STATE);
+      }
+      else
+      {
+         //Kein Fehler oder Diagnose aktiv
       }
 
       //Netzwerkverbindung überwachen

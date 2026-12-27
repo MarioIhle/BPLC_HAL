@@ -59,6 +59,9 @@ void BPLC::begin()
       this->saveDeviceSettings();
    }
 
+   //Kartenquelle vor setupHardware lesen, dort werden die Karten echt oder virtuell angelegt
+   this->setupOperatingMode();
+
    //Module initialisieren   
    this->setupApplication();      
    this->setupHMI();   
@@ -98,7 +101,7 @@ void BPLC::setupApplication()
 }
 bool BPLC::runUserApp()
 {     
-   return (APP_MODE__RUN == this->APP_APP.deviceMode);
+   return ((APP_MODE__RUN == this->APP_APP.deviceMode) || (APP_MODE__SIMULATION == this->APP_APP.deviceMode));
 }
 void BPLC::tick()
 {             
@@ -108,10 +111,13 @@ void BPLC::tick()
       case APP_MODE__RUN:           
       case APP_MODE__SAFE_STATE: 
       case APP_MODE__STOP:         
+      case APP_MODE__DIAGNOSE:
+      case APP_MODE__SIMULATION:
          this->tickErrorDetection();   
          this->tickHardware(); 
          this->tickNetwork();
          this->tickControlPanel();        
+         this->tickOperatingMode();
          this->tickHMI();  
          break;
 
@@ -119,7 +125,7 @@ void BPLC::tick()
       //Solange Netzwerk oder Hardware gemappt wird App nicht starten
          if(this->APP_APP.setup.to_setupDelay.check())
          {
-            this->setDeviceModeInternal(APP_MODE__RUN);
+            this->setDeviceModeInternal(this->APP_APP.operatingMode.isSimulation ? APP_MODE__SIMULATION : APP_MODE__RUN);
          }
       break;
       
@@ -167,7 +173,18 @@ void BPLC::setDeviceModeInternal(const e_APP_MODE_t MODE)
 {
    if(this->APP_APP.deviceMode != MODE)
    {
+      const bool IS_DIAGNOSE_CHANGE = ((APP_MODE__DIAGNOSE == this->APP_APP.deviceMode) || (APP_MODE__DIAGNOSE == MODE));
       this->APP_APP.deviceMode = MODE;
+
+      if(IS_DIAGNOSE_CHANGE)
+      {
+         //Weder von der App noch vom Host gesetzte Ausgaenge mitnehmen
+         this->resetAllOutputs();
+      }
+      else
+      {
+         //Ausgaenge bleiben in der Hand der App
+      }
 
       switch(MODE)
       {
@@ -193,7 +210,24 @@ void BPLC::setDeviceModeInternal(const e_APP_MODE_t MODE)
             this->APP_HAL.LD1_DEVICE_STATE.fade(500, 500); 
             this->APP_HAL.BUZZER.blinkOnce(1, 50);
             break;
+
+         case APP_MODE__DIAGNOSE:
+            //OEN bleibt an, sonst wirken die vom Host geschriebenen Ausgaenge nicht
+            this->printLog("DEVICEMODE: DIAGNOSE", __FILENAME__, __LINE__);
+            this->APP_HAL.OEN.set();
+            this->APP_HAL.LD1_DEVICE_STATE.blinkContinious(2, 150, 1000);
+            this->beep(2, 50);
+            break;
+
+         case APP_MODE__SIMULATION:
+            //OEN an wie in RUN, die virtuellen Karten schalten nichts
+            this->printLog("DEVICEMODE: SIMULATION", __FILENAME__, __LINE__);
+            this->APP_HAL.OEN.set();
+            this->APP_HAL.LD1_DEVICE_STATE.fade(1500, 1500);
+            this->APP_HAL.BUZZER.blinkOnce(1, 50);
+            break;
       }      
+      this->printDeviceMode();
    }   
 }
 //Dip handling

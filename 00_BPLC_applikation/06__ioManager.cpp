@@ -4,6 +4,7 @@ void BPLC::setupHardware()
 {  
    this->ecmForSlowSpeed = new BPLC_extensionCardManager();
    this->ecmForSlowSpeed->setSuperiorErrorHandlerForModule(&this->systemErrorManager);
+   this->ecmForSlowSpeed->setSimulation(this->APP_APP.operatingMode.isSimulation);
    this->ecmForSlowSpeed->begin(5, "ECM_GENERAL_TASK");   
    if(this->APP_APP.settings.device.extensionCards.debugOutputEnabled)
    {    
@@ -56,6 +57,7 @@ void BPLC::mapIoObjectToExtensionCardChannel(IO_Interface* P_IO_OBJECT, const e_
          {
             this->ecmForHighSpeed = new BPLC_extensionCardManager();    
             this->ecmForHighSpeed->setSuperiorErrorHandlerForModule(&this->systemErrorManager);
+            this->ecmForHighSpeed->setSimulation(this->APP_APP.operatingMode.isSimulation);
             this->ecmForHighSpeed->begin(0, "ECM_DIN11_TASK");      
             if(this->APP_APP.settings.device.extensionCards.debugOutputEnabled)
             {    

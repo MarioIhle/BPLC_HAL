@@ -1,9 +1,8 @@
 /**
  * @file    HAL_VIRTUAL.cpp
  * @brief   Virtuelle Erweiterungskarte: meldet Ausgaenge an den PC und versorgt Eingaenge mit
- *          den vom PC gesetzten Werten. Wird nur mit dem Build-Flag BPLC_VIRTUAL_EC uebersetzt.
+ *          den vom PC gesetzten Werten. Wird in der Simulation statt der echten Karte angelegt.
  */
-#ifdef BPLC_VIRTUAL_EC
 //---------------------------------------------------------------------------------------
 // A - oeffentlicher Bereich
 //---------------------------------------------------------------------------------------
@@ -464,4 +463,3 @@ static bool this_isEncoder(const e_IO_TYPE_t IO_TYPE)
 {
     return ((IO_TYPE__HMI_ENCODER == IO_TYPE) || (IO_TYPE__POSITION_ENCODER == IO_TYPE));
 }
-#endif

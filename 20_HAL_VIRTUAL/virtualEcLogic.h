@@ -1,6 +1,6 @@
 /**
  * @file    virtualEcLogic.h
- * @brief   Logik der virtuellen Erweiterungskarten fuer den Desk-HIL-Test (Build-Flag BPLC_VIRTUAL_EC).
+ * @brief   Logik der virtuellen Erweiterungskarten fuer die Simulation (APP_MODE__SIMULATION).
  *
  *          - Haelt die vom PC gesetzten Eingangswerte je Karte, Adresse und Kanal.
  *          - Zerlegt die Steuerzeilen "#VEC ..." vom PC.

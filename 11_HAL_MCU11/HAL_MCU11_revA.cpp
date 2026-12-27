@@ -1,15 +1,19 @@
 #include "HAL_MCU11.h"
 
 //Callback für Hardware Interrupt 
-volatile e_MCU_INT_ISR_t*  P_ISR_STATE_MCU_REVA = nullptr;
+//Zaehler der INT-Ereignisse, gehoert dem ECM. Jedes ECM erkennt neue Interrupts an einem
+//geaenderten Stand, so verbraucht kein ECM das Ereignis fuer ein anderes.
+volatile uint32_t* p_intEventCountMcuRevA = nullptr;
+//Zaehlerstand fuer die IO-Abfrage (Kanal INT_COUNTER), es gibt je System nur eine MCU11
+static counter intEventCounter;
 
 void IRAM_ATTR  INT_ISR_MCU_REV_A()
 {
-    *P_ISR_STATE_MCU_REVA = MCU_INT_ISR__NEW_INT;
+    (*p_intEventCountMcuRevA)++;
 }
-HAL_MCU11_revA::HAL_MCU11_revA(volatile e_MCU_INT_ISR_t* P_ISR_STATE)
+HAL_MCU11_revA::HAL_MCU11_revA(volatile uint32_t* const cp_intEventCount)
 {
-    P_ISR_STATE_MCU_REVA = P_ISR_STATE;
+    p_intEventCountMcuRevA = cp_intEventCount;
 }
 bool HAL_MCU11_revA::init(const e_EC_ADDR_t ADDR)
 {
@@ -146,6 +150,7 @@ void HAL_MCU11_revA::tick(const bool READ_INPUTS)
             analogWrite(this->PIN.LD3, this->p_ld3->getHalData().analogIoData.value);
         } 
     }   
+    intEventCounter.setCount(*p_intEventCountMcuRevA);
     //!Super schrott fix, geht aber nicht anders
     //Problemstellung: Interruptpins der PCF sind mitinander verbunden daher kommt es manchmal zu einem Fehlerzustand auf den PCF und die INT leitung bleibt dann low
     //Damit die INT leitung wieder freigegeben wird, muss eine I2C kommunikation stattdinden
@@ -154,6 +159,30 @@ void HAL_MCU11_revA::tick(const bool READ_INPUTS)
     {
         INT_ISR_MCU_REV_A();
     }    
+}
+/**
+ * @brief  Liefert das IO-Objekt eines MCU-Kanals fuer Diagnose und IO-Abfrage.
+ * @param  CHANNEL_INDEX  Kanal nach MCU_CHANNEL__*.
+ * @return IO-Objekt, nullptr fuer unbelegte oder interne Kanaele.
+ */
+IO_Interface* HAL_MCU11_revA::getChannelObject(const uint8_t CHANNEL_INDEX)
+{
+    IO_Interface* p_ioObject = nullptr;
+
+    switch(CHANNEL_INDEX)
+    {
+        case MCU_CHANNEL__ENCODER:  p_ioObject = this->p_encoder;   break;
+        case MCU_CHANNEL__BUZZER:   p_ioObject = this->p_buzzer;    break;
+        case MCU_CHANNEL__OEN:      p_ioObject = this->p_oen;       break;
+        case MCU_CHANNEL__INT_COUNTER: p_ioObject = &intEventCounter; break;
+        case MCU_CHANNEL__LD1:      p_ioObject = this->p_ld1;       break;
+        case MCU_CHANNEL__LD2:      p_ioObject = this->p_ld2;       break;
+        case MCU_CHANNEL__LD3:      p_ioObject = this->p_ld3;       break;
+        default:
+            //INT-Pegel ist nur Millisekunden aktiv, kein IO-Objekt
+        break;
+    }
+    return p_ioObject;
 }
 void HAL_MCU11_revA::controlCommand(const e_EC_COMMAND_t COMMAND)
 {
@@ -192,7 +221,7 @@ bool HAL_MCU11_revA::tickSafety()
     {
         errorDetected = true;
     }
-    else if(P_ISR_STATE_MCU_REVA == nullptr)
+    else if(p_intEventCountMcuRevA == nullptr)
     {
         errorDetected = true;
     }

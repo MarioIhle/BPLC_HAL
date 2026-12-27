@@ -3,7 +3,7 @@
  * @brief   PC-Test der Logik virtueller Erweiterungskarten: Steuerzeilen, Grenzen, Startwerte, Impulse.
  *
  *          Bauen und starten aus dem Repo-Verzeichnis:
- *          gcc -std=c99 -Wall -Wextra -Wconversion -DBPLC_VIRTUAL_EC -I20_HAL_VIRTUAL
+ *          gcc -std=c99 -Wall -Wextra -Wconversion -I20_HAL_VIRTUAL
  *              test/test_native_virtualEc/test_virtualEc.c 20_HAL_VIRTUAL/virtualEcLogic.c -lm -o test_virtualEc
  */
 #include "virtualEcLogic.h"

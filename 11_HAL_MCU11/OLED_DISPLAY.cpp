@@ -280,7 +280,7 @@ uint8_t OLED_MCU11::getMenuText(const uint8_t LAST_AVAILABLE_TEXT, const uint8_t
 //---------------------------------------------------
 // MENU AUSGABE
 // Texte 2. Zeile
-String DEVICE_MODE[] = {{"init"}, {"stop"}, {"running"}, {"safestate"}};
+String DEVICE_MODE[] = {{"init"}, {"stop"}, {"running"}, {"safestate"}, {"diagnose"}, {"simulation"}};
 
 void OLED_MCU11::showScreenSaver()
 {

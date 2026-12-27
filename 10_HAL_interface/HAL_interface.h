@@ -57,6 +57,9 @@ class halInterface: public BPLC_moduleErrorInterface
     virtual void tick                   (const bool READ_INPUTS) = 0;
     virtual bool mapObjectToChannel     (IO_Interface* P_IO_OBJECT, const e_EC_CHANNEL_t CHANNEL) = 0;
     virtual void controlCommand         (const e_EC_COMMAND_t COMMAND) = 0;
+    //Lesezugriff fuer Diagnose und IO-Abfrage, Kanalindex ab 0
+    virtual uint8_t         getChannelCount     () = 0;
+    virtual IO_Interface*   getChannelObject    (const uint8_t CHANNEL_INDEX) = 0;
 
     //public
     uint8_t     i2cAddress;
