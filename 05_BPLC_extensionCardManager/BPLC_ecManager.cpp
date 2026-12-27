@@ -62,8 +62,52 @@ String getEcName(e_EC_TYPE_t EC_TYPE)
     }
 }
 
+#ifdef BPLC_VIRTUAL_EC
+/**
+ * @brief Ordnet einem Kartentyp die virtuelle Karte zu.
+ * @param CARD Kartentyp der Anwendung
+ * @return Virtuelle Karte, VIRTUAL_EC_CARD_COUNT fuer MCU11 und nicht nachgebildete Karten
+ */
+static eVirtualEcCard_t getVirtualEcCard(const e_EC_TYPE_t CARD)
+{
+    eVirtualEcCard_t virtualCard = VIRTUAL_EC_CARD_COUNT;
+
+    switch(CARD)
+    {
+        case EC__AIN11revA:
+            virtualCard = VIRTUAL_EC_CARD_AIN11;
+            break;
+        case EC__DIN11revA:
+            virtualCard = VIRTUAL_EC_CARD_DIN11;
+            break;
+        case EC__DO11revA:
+            virtualCard = VIRTUAL_EC_CARD_DO11;
+            break;
+        case EC__REL11revA:
+            virtualCard = VIRTUAL_EC_CARD_REL11;
+            break;
+        case EC__MOT11revA:
+            virtualCard = VIRTUAL_EC_CARD_MOT11;
+            break;
+        case EC__TMP11revA:
+            virtualCard = VIRTUAL_EC_CARD_TMP11;
+            break;
+        case EC__PPO11revA:
+            virtualCard = VIRTUAL_EC_CARD_PPO11;
+            break;
+        case EC__NANO11revA:
+            virtualCard = VIRTUAL_EC_CARD_NANO11;
+            break;
+        default:
+            //MCU11 bleibt echt, FUSE-Karten werden nicht nachgebildet
+            break;
+    }
+    return virtualCard;
+}
+#endif
+
 //ECM task
-typedef struct 
+typedef struct
 {
     uint8_t                     taskDelay = 0;
     BPLC_extensionCardManager*  p_ecm     = nullptr;
@@ -216,10 +260,20 @@ bool BPLC_extensionCardManager::addNewExtensionCard(const e_EC_TYPE_t CARD, cons
     if(EC_NOT_CREATED_YET)
     {
         halInterface* p_newHalInterface;
-        
+
+#ifdef BPLC_VIRTUAL_EC
+        //Desk-HIL: jede Karte ausser der MCU11 virtuell, ohne I2C
+        const eVirtualEcCard_t VIRTUAL_CARD = getVirtualEcCard(CARD);
+        if(VIRTUAL_EC_CARD_COUNT != VIRTUAL_CARD)
+        {
+            p_newHalInterface = new HAL_VIRTUAL(VIRTUAL_CARD);
+        }
+        else
+#endif
+        {
         switch (CARD)
         {
-            case EC__MCU11revA:    
+            case EC__MCU11revA:
                 p_newHalInterface = new HAL_MCU11_revA(&intIsrState);  
                 break;
 
@@ -265,8 +319,9 @@ bool BPLC_extensionCardManager::addNewExtensionCard(const e_EC_TYPE_t CARD, cons
                 this->printResetReason("CARD NOT KNOWN", __FILENAME__, __LINE__);
                 abort();
                 break;
-        }         
-        
+        }
+        }
+
         //System Error Manager an Hal moduleErrorManager übergeben
         p_newHalInterface->setSuperiorErrorHandlerForModule(this->getSuperiorErrorHandler());
         //Hal initialisieren                 
@@ -324,14 +379,17 @@ void BPLC_extensionCardManager::tick()
                                                                 || (CARD_NEED_REAL_TIME_PROCESSING && NEW_INPUTSTATES_AVAILABLE));
             if(HAL_OK)
             {
-                switch(p_extensionCardToTick->getCardType())            
+                switch(p_extensionCardToTick->getCardType())
                 {
-                    case EC__DIN11revA:        
+#ifndef BPLC_VIRTUAL_EC
+                    //Virtuelle DIN11 haben keinen Interrupt und werden immer getickt
+                    case EC__DIN11revA:
                         if(TICK_DIN_CARD)
                         {
-                            p_halInterface->tick(false);                    
-                        }                               
+                            p_halInterface->tick(false);
+                        }
                     break;
+#endif
 
                     default:
                         p_halInterface->tick(TICK_DIN_CARD);
@@ -424,8 +482,25 @@ void BPLC_extensionCardManager::enableECDebugOutput()
         while(p_extensionCardToTick != nullptr)
         {
             halInterface* p_halInterface = p_extensionCardToTick->getHalInterface();
-            p_halInterface->controlCommand(EC_COMMAND__ENABLE_DEBUG_OUTPUT); 
-            p_extensionCardToTick = p_extensionCardToTick->getNext();      
-        }  
+            p_halInterface->controlCommand(EC_COMMAND__ENABLE_DEBUG_OUTPUT);
+            p_extensionCardToTick = p_extensionCardToTick->getNext();
+        }
+    }
+}
+/**
+ * @brief  Gibt alle Karten dieses ECM maschinenlesbar aus, je Karte eine Zeile
+ *         "#EC <Karte> <Adr> <ECM> <Fehleranzahl>". Die Adresse beginnt wie auf der Karte bei 1.
+ */
+void BPLC_extensionCardManager::printExtensionCards()
+{
+    extensionCard* p_card = this->p_firstExtensionCard;
+
+    while(nullptr != p_card)
+    {
+        const uint8_t ERROR_COUNT = p_card->getHalInterface()->getModuleErrorCount();
+
+        Serial.println("#EC " + getEcName(p_card->getCardType()) + " " + String(p_card->getAddr() + 1) + " "
+                       + this->ECM_NAME + " " + String(ERROR_COUNT));
+        p_card = p_card->getNext();
     }
 }

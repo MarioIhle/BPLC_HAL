@@ -1,4 +1,10 @@
 #include "BPLC_controlInterface.h"
+#ifdef BPLC_VIRTUAL_EC
+#include "HAL_VIRTUAL.h"
+
+#define VIRTUAL_EC_LINE_PREFIX          '#'
+#define VIRTUAL_EC_LINE_TIMEOUT_MS_50   50
+#endif
 
 BPLC_controlInterface::BPLC_controlInterface()
 {
@@ -31,6 +37,21 @@ bool BPLC_controlInterface::commandAvailable()
                 this->mailbox.createNewElement(&inCommand.data[0], sizeof(u_BPLC_PLI_COMMAND_t));              
             }               
         }
+#ifdef BPLC_VIRTUAL_EC
+        else if(VIRTUAL_EC_LINE_PREFIX == Serial.peek())
+        {
+            //Desk-HIL: Textzeile fuer die virtuellen Erweiterungskarten
+            Serial.setTimeout(VIRTUAL_EC_LINE_TIMEOUT_MS_50);
+            String line = Serial.readStringUntil('\n');
+            line.trim();
+            HAL_VIRTUAL::handleCommandLine(line);
+        }
+        else
+        {
+            //Fremdes Byte verwerfen, sonst blockiert es den Eingang dauerhaft
+            Serial.read();
+        }
+#endif
     }
     
     return this->mailbox.isThereSomethingInTheBuffer();

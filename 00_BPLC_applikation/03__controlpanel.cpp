@@ -17,6 +17,7 @@ typedef enum
     BPLC_PLI_KEY__BEEP_ON_ENCODER_INPUT,
     BPLC_PLI_KEY__GET_RAM_USAGE,
     BPLC_PLI_KEY__DISABLE_ERROR_DETECTION,
+    BPLC_PLI_KEY__GET_EXTENSION_CARDS,
 
     //Applikation
     BPLC_PLI_KEY__DEVICE_MODE_STOP = 0x10,
@@ -71,6 +72,27 @@ void BPLC::tickControlPanel()
                 break;
             case BPLC_PLI_KEY__GET_RAM_USAGE:
                 this->printRamUsage();
+                break;
+
+            case BPLC_PLI_KEY__GET_EXTENSION_CARDS:
+                //Feste Zeilenform fuer das Config-Tool (tools/bplcConfig.html)
+                if(nullptr != this->ecmForSlowSpeed)
+                {
+                    this->ecmForSlowSpeed->printExtensionCards();
+                }
+                else
+                {
+                    //Kein ECM angelegt, keine Karten vorhanden
+                }
+                if(nullptr != this->ecmForHighSpeed)
+                {
+                    this->ecmForHighSpeed->printExtensionCards();
+                }
+                else
+                {
+                    //Kein schnelles ECM angelegt
+                }
+                Serial.println("#EC END");
                 break;
                 
             case BPLC_PLI_KEY__RESET_ALL_ERRORS:               

@@ -35,7 +35,9 @@
             "+<16_HAL_MOT11/*.cpp>",
             "+<17_HAL_TMP11/*.cpp>",
             "+<18_HAL_PPO11/*.cpp>",
-            "+<19_HAL_NANO11/*.cpp>"
+            "+<19_HAL_NANO11/*.cpp>",
+            "+<20_HAL_VIRTUAL/*.cpp>",
+            "+<20_HAL_VIRTUAL/*.c>"
         ],
         "flags": [
             "-I00_BPLC_applikation",
@@ -55,7 +57,8 @@
             "-I16_HAL_MOT11",
             "-I17_HAL_TMP11",
             "-I18_HAL_PPO11",
-            "-I19_HAL_NANO11"
+            "-I19_HAL_NANO11",
+            "-I20_HAL_VIRTUAL"
         ]
     }
 }

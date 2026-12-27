@@ -12,6 +12,9 @@
 #include "HAL_TMP11.h"
 #include "HAL_PPO11.h"
 #include "HAL_NANO11.h"
+#ifdef BPLC_VIRTUAL_EC
+#include "HAL_VIRTUAL.h"
+#endif
 
 #ifndef ARDUINO_AVR_NANO
 #include <esp_task_wdt.h>
@@ -86,6 +89,7 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
         //Mot11 spezial Call
     void                startCurrentTuningMot11             (const e_EC_ADDR_t ADDR);
     void                enableECDebugOutput                 ();
+    void                printExtensionCards                 ();
 
     private:        
     //ExtensionCard List

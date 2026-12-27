@@ -102,6 +102,8 @@ typedef enum
     PPO11_ERROR__ALL_CHANNELS_ALREADY_IN_USE,   
     PPO11_ERROR__CHANNEL_OUT_OF_RANGE,
     PPO11_ERROR__IO_OBJECT_NOT_SUITABLE,
+    //Virtuelle Erweiterungskarte (nur Desk-HIL, BPLC_VIRTUAL_EC)
+    VEC_ERROR__CHANNEL_NOT_MAPPABLE,
 
     BPLC_ERROR__COUNT,
 }e_BPLC_ERROR_t;
@@ -211,7 +213,9 @@ class ERROR_errorText
         {"PPO11_ERROR__CHANNEL_ALREADY_IN_USE"},
         {"PPO11_ERROR__ALL_CHANNELS_ALREADY_IN_USE"},   
         {"PPO11_ERROR__CHANNEL_OUT_OF_RANGE"},
-        {"PPO11_ERROR__IO_OBJECT_NOT_SUITABLE"}
+        {"PPO11_ERROR__IO_OBJECT_NOT_SUITABLE"},
+        //Virtuelle Erweiterungskarte
+        {"VEC_ERROR__CHANNEL_NOT_MAPPABLE"}
     };
 
     String getErrorCodeText(const e_BPLC_ERROR_t ERROR_CODE)
