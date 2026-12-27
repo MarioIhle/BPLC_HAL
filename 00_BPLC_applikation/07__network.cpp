@@ -122,3 +122,56 @@ void BPLC::tickNetwork()
         }
     }
 }
+
+/**
+ * @brief  Meldet Rolle und Zustand dieses Knotens, am Master zusaetzlich alle bekannten Slaves.
+ *         "#NET <MASTER|SLAVE|OFF> <Adr> <Zustand>", "#NODE <Adr> <Zustand> <OhneAntwort>", "#NODE END".
+ */
+void BPLC::printNetworkNodes()
+{
+    static const char* const arrNodeStateNames[] =
+    {
+        "NOT_AVAILABLE", "ATTACHING", "RESYNC", "AVAILABLE", "DEBUG", "NO_SLAVE"
+    };
+    const uint8_t STATE_NAME_COUNT = (uint8_t)(sizeof(arrNodeStateNames) / sizeof(arrNodeStateNames[0]));
+    nodeInterface* const P_NODE    = this->APP_COM.p_comNode;
+    const uint8_t        ADDRESS   = this->APP_APP.settings.device.communication.deviceAddress;
+
+    if(nullptr == P_NODE)
+    {
+        Serial.print("#NET OFF " + String(ADDRESS) + " NOT_AVAILABLE\r\n");
+    }
+    else
+    {
+        const uint8_t NODE_STATE   = (uint8_t)P_NODE->getNodeState();
+        const char*   p_stateName  = (STATE_NAME_COUNT > NODE_STATE) ? arrNodeStateNames[NODE_STATE] : "?";
+        const bool    IS_MASTER    = P_NODE->isMaster();
+        Serial.print("#NET " + String(IS_MASTER ? "MASTER " : "SLAVE ") + String(ADDRESS) + " " + String(p_stateName) + "\r\n");
+
+        if(IS_MASTER)
+        {
+            for(uint16_t slaveAddress = FIRST_POSSIBLE_SLAVE_ADRESS; slaveAddress <= LAST_POSSIBLE_SLAVE_ADRESS; slaveAddress++)
+            {
+                const uint8_t SLAVE_ADDRESS = (uint8_t)slaveAddress;
+                const uint8_t SLAVE_STATE   = (uint8_t)P_NODE->getSlaveState(SLAVE_ADDRESS);
+                const uint8_t MISSED_POLLS  = P_NODE->getSlaveMissedPolls(SLAVE_ADDRESS);
+                //Nie gesehene Adressen weglassen, sonst 252 Zeilen je Abfrage
+                const bool IS_KNOWN = ((COM_NODE_STATE__NOT_AVAILABLE != SLAVE_STATE) || (0 != MISSED_POLLS));
+                if(IS_KNOWN)
+                {
+                    const char* p_slaveStateName = (STATE_NAME_COUNT > SLAVE_STATE) ? arrNodeStateNames[SLAVE_STATE] : "?";
+                    Serial.print("#NODE " + String(SLAVE_ADDRESS) + " " + String(p_slaveStateName) + " " + String(MISSED_POLLS) + "\r\n");
+                }
+                else
+                {
+                    //Adresse nie angebunden
+                }
+            }
+        }
+        else
+        {
+            //Slaves kennen die anderen Knoten nicht
+        }
+    }
+    Serial.print("#NODE END\r\n");
+}

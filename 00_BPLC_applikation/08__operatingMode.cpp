@@ -1,20 +1,25 @@
 /**
  * @file    08__operatingMode.cpp
- * @brief   Betriebsarten Diagnose und Simulation sowie Textzeilen vom Host.
+ * @brief   Betriebsarten Hardware-Diagnose und Simulation sowie Textzeilen vom Host.
  *
- *          - DIAGNOSE:   App steht, der Host schreibt Ausgaenge ("#DIAG OUT ..."), Eingaenge sind live.
- *                        Ohne Host-Daten fuer HOST_LOST_TIMEOUT_MS_5000 wechselt die BPLC nach STOP.
+ *          - RUN, SIMULATION und DIAGNOSE sind Startbetriebsarten. Die gewaehlte wird im Flash
+ *            gespeichert, ein Wechsel startet die BPLC neu, nach INIT gilt die gespeicherte.
+ *            STOP und SAFE_STATE werden nicht gespeichert.
+ *          - DIAGNOSE (Hardware-Diagnose): App steht, immer echte Karten, der Host schreibt
+ *                        Ausgaenge ("#DIAG OUT ..."), Eingaenge sind live. Ohne Host-Daten fuer
+ *                        HOST_LOST_TIMEOUT_MS_5000 gehen alle Ausgaenge auf 0, die Betriebsart bleibt.
  *          - SIMULATION: App laeuft, alle Karten ausser der MCU11 sind virtuell. Der Host setzt
  *                        Eingaenge ("#VEC IN ..."), Ausgaenge werden nur gemeldet.
- *                        Die Kartenquelle wird im Flash gespeichert und gilt ab dem naechsten Start.
- *                        Das Build-Flag BPLC_VIRTUAL_EC erzwingt die Simulation (Desk-HIL).
+ *                        Das Build-Flag BPLC_VIRTUAL_EC erzwingt die Simulation (Desk-HIL),
+ *                        die Hardware-Diagnose ist dort nicht verfuegbar.
  *
  *          Meldungen an den Host:
- *          - "#MODE <INIT|STOP|RUN|SAFE|DIAG|SIM> <REAL|VIRTUAL>"
+ *          - "#MODE <INIT|STOP|RUN|SAFE|DIAG|SIM> <REAL|VIRTUAL> <RUN|SIM|DIAG>" (letztes Feld: Startbetriebsart)
  *          - "#IO ..." / "#IO END" (siehe BPLC_ecDiagnose.cpp)
  *          - IO-Stream (Kommando 0x16): alle IO_STREAM_INTERVAL_MS_50 nur geaenderte Kanaele als "#IOC ...",
  *            endet ohne Host nach HOST_LOST_TIMEOUT_MS_5000
  *          - "#DIAG OK <Zeile>" / "#DIAG ERR <Grund> <Zeile>"
+ *          - Fehlerliste (Kommando 0x0D): "#ERR <Code> <Zeit_ms> <Datei> <Zeile> <Text>", Abschluss "#ERR END"
  */
 //---------------------------------------------------------------------------------------
 // A - oeffentlicher Bereich
@@ -26,7 +31,8 @@
 //---------------------------------------------------------------------------------------
 #define HOST_LOST_TIMEOUT_MS_5000   5000
 #define IO_STREAM_INTERVAL_MS_50    50
-#define FLASH_KEY_SIMULATION        "simulation"
+#define FLASH_KEY_BOOT_MODE         "bootMode"
+#define FLASH_KEY_SIMULATION        "simulation"    ///< Bis 2.8.0: Kartenquelle als BOOL, nur noch gelesen
 #define HOST_LINE_PREFIX_VEC        "#VEC"
 #define HOST_LINE_PREFIX_DIAG       "#DIAG"
 
@@ -39,17 +45,19 @@ static const char* const arrModeNames[APP_MODE__COUNT] =
 // C - Implementierung oeffentlicher Bereich
 //---------------------------------------------------------------------------------------
 /**
- * @brief  Liest die Kartenquelle aus dem Flash. Muss vor setupHardware() laufen,
+ * @brief  Liest die Startbetriebsart aus dem Flash. Muss vor setupHardware() laufen,
  *         da die Karten dort echt oder virtuell angelegt werden.
  */
 void BPLC::setupOperatingMode()
 {
 #ifdef BPLC_VIRTUAL_EC
-    this->APP_APP.operatingMode.isSimulation = true;
+    this->APP_APP.operatingMode.bootMode = APP_MODE__SIMULATION;
     this->printLog("SIMULATION FORCED BY BUILD FLAG", __FILENAME__, __LINE__);
 #else
-    this->APP_APP.operatingMode.isSimulation = this->parameterFlash.getBool(FLASH_KEY_SIMULATION, false);
+    this->APP_APP.operatingMode.bootMode = this->loadBootMode();
 #endif
+    this->APP_APP.operatingMode.isSimulation      = (APP_MODE__SIMULATION == this->APP_APP.operatingMode.bootMode);
+    this->APP_APP.operatingMode.isHostLostHandled = false;
     if(this->APP_APP.operatingMode.isSimulation)
     {
         this->printLog("EXTENSION CARDS ARE VIRTUAL", __FILENAME__, __LINE__);
@@ -77,17 +85,23 @@ void BPLC::tickOperatingMode()
         //Keine Textzeile
     }
 
-    const bool IS_DIAGNOSE  = (APP_MODE__DIAGNOSE == this->APP_APP.deviceMode);
-    const bool IS_HOST_LOST = (!this->hostPc.available());
-    if(IS_DIAGNOSE && IS_HOST_LOST)
+    const bool IS_DIAGNOSE         = (APP_MODE__DIAGNOSE == this->APP_APP.deviceMode);
+    const bool IS_HOST_LOST        = (!this->hostPc.available());
+    const bool IS_HOST_LOST_NEW    = (IS_DIAGNOSE && IS_HOST_LOST && (!this->APP_APP.operatingMode.isHostLostHandled));
+    if(IS_HOST_LOST_NEW)
     {
-        //Kein Host mehr, Ausgaenge nicht unbeaufsichtigt lassen
-        this->printLog("HOST LOST, LEAVE DIAGNOSE", __FILENAME__, __LINE__);
-        this->setDeviceModeInternal(APP_MODE__STOP);
+        //Ausgaenge nicht unbeaufsichtigt lassen; die Diagnose bleibt, bis RUN oder SIMULATION gewaehlt wird
+        this->printLog("HOST LOST, ALL OUTPUTS OFF", __FILENAME__, __LINE__);
+        this->resetAllOutputs();
+        this->APP_APP.operatingMode.isHostLostHandled = true;
+    }
+    else if(!IS_HOST_LOST)
+    {
+        this->APP_APP.operatingMode.isHostLostHandled = false;
     }
     else
     {
-        //Host aktiv oder nicht im Diagnosemodus
+        //Host weiter weg, Ausgaenge bereits auf 0 oder nicht in der Diagnose
     }
 
     //Stream nur mit Host, sonst laeuft der Sendepuffer ohne Leser voll
@@ -127,31 +141,80 @@ void BPLC::tickOperatingMode()
 }
 
 /**
- * @brief  Speichert die Kartenquelle und startet neu, damit die Karten passend angelegt werden.
- *         Ist die Quelle schon passend, wird nur die Betriebsart gewechselt.
- * @param  IS_SIMULATION  TRUE fuer virtuelle Karten.
+ * @brief  Waehlt eine Startbetriebsart (RUN, SIMULATION, DIAGNOSE). Weicht sie von der
+ *         gespeicherten ab, wird sie gespeichert und die BPLC startet darin neu, damit die
+ *         Karten passend angelegt werden. Sonst wird nur die Betriebsart gewechselt.
+ * @param  MODE  APP_MODE__RUN, APP_MODE__SIMULATION oder APP_MODE__DIAGNOSE.
  */
-void BPLC::requestSimulation(const bool IS_SIMULATION)
+void BPLC::requestBootMode(const e_APP_MODE_t MODE)
 {
-    const bool IS_SOURCE_MATCHING = (IS_SIMULATION == this->APP_APP.operatingMode.isSimulation);
+    const bool IS_BOOT_MODE = ((APP_MODE__RUN == MODE) || (APP_MODE__SIMULATION == MODE) || (APP_MODE__DIAGNOSE == MODE));
+    const bool IS_SAME_BOOT = (MODE == this->APP_APP.operatingMode.bootMode);
 
-    if(IS_SOURCE_MATCHING)
+    if(!IS_BOOT_MODE)
     {
-        this->setDeviceModeInternal(IS_SIMULATION ? APP_MODE__SIMULATION : APP_MODE__RUN);
+        this->printLog("NO BOOT MODE, IGNORED", __FILENAME__, __LINE__);
+    }
+    else if(IS_SAME_BOOT)
+    {
+        this->setDeviceModeInternal(MODE);
     }
     else
     {
 #ifdef BPLC_VIRTUAL_EC
-        //Build-Flag erzwingt virtuelle Karten, echte Karten sind nicht waehlbar
-        this->printLog("SIMULATION FORCED BY BUILD FLAG, STAY IN SIMULATION", __FILENAME__, __LINE__);
+        //Build-Flag erzwingt virtuelle Karten, echte Karten und Hardware-Diagnose sind nicht waehlbar
+        if(APP_MODE__DIAGNOSE == MODE)
+        {
+            this->printLog("HW DIAGNOSE NOT AVAILABLE, VIRTUAL EC BUILD", __FILENAME__, __LINE__);
+        }
+        else
+        {
+            this->printLog("SIMULATION FORCED BY BUILD FLAG, STAY IN SIMULATION", __FILENAME__, __LINE__);
+        }
         this->setDeviceModeInternal(APP_MODE__SIMULATION);
 #else
-        this->parameterFlash.putBool(FLASH_KEY_SIMULATION, IS_SIMULATION);
-        this->printLog(IS_SIMULATION ? "SWITCH TO VIRTUAL CARDS, reboot..." : "SWITCH TO REAL CARDS, reboot...", __FILENAME__, __LINE__);
+        const bool  IS_MODE_VALID = (APP_MODE__COUNT > MODE);
+        const char* p_modeName    = IS_MODE_VALID ? arrModeNames[MODE] : "?";
+        this->parameterFlash.putUChar(FLASH_KEY_BOOT_MODE, (uint8_t)MODE);
+        this->printLog("SWITCH TO " + String(p_modeName) + ", reboot...", __FILENAME__, __LINE__);
         this->setDeviceModeInternal(APP_MODE__STOP);
         this->triggerSoftReset();
 #endif
     }
+}
+
+/**
+ * @brief  Liest die gespeicherte Startbetriebsart. Ohne Eintrag gilt die Kartenquelle bis 2.8.0,
+ *         damit eine BPLC aus der Simulation nach dem Update wieder in der Simulation startet.
+ * @return APP_MODE__RUN, APP_MODE__SIMULATION oder APP_MODE__DIAGNOSE.
+ */
+e_APP_MODE_t BPLC::loadBootMode()
+{
+    e_APP_MODE_t bootMode = APP_MODE__RUN;
+    const bool IS_STORED = this->parameterFlash.isKey(FLASH_KEY_BOOT_MODE);
+
+    if(IS_STORED)
+    {
+        const e_APP_MODE_t STORED_MODE = (e_APP_MODE_t)this->parameterFlash.getUChar(FLASH_KEY_BOOT_MODE, (uint8_t)APP_MODE__RUN);
+        const bool IS_VALID = ((APP_MODE__RUN == STORED_MODE) || (APP_MODE__SIMULATION == STORED_MODE) || (APP_MODE__DIAGNOSE == STORED_MODE));
+        if(IS_VALID)
+        {
+            bootMode = STORED_MODE;
+        }
+        else
+        {
+            //Ungueltiger Eintrag, Normalbetrieb
+        }
+    }
+    else if(this->parameterFlash.getBool(FLASH_KEY_SIMULATION, false))
+    {
+        bootMode = APP_MODE__SIMULATION;
+    }
+    else
+    {
+        //Kein Eintrag, Normalbetrieb
+    }
+    return bootMode;
 }
 
 /**
@@ -246,14 +309,17 @@ void BPLC::resetAllOutputs()
 }
 
 /**
- * @brief  Meldet Betriebsart und Kartenquelle in fester Form an den Host.
+ * @brief  Meldet Betriebsart, Kartenquelle und Startbetriebsart in fester Form an den Host.
  */
 void BPLC::printDeviceMode()
 {
     const bool  IS_MODE_VALID = (APP_MODE__COUNT > this->APP_APP.deviceMode);
     const char* p_modeName    = IS_MODE_VALID ? arrModeNames[this->APP_APP.deviceMode] : "?";
+    const bool  IS_BOOT_VALID = (APP_MODE__COUNT > this->APP_APP.operatingMode.bootMode);
+    const char* p_bootName    = IS_BOOT_VALID ? arrModeNames[this->APP_APP.operatingMode.bootMode] : "?";
+    const char* p_sourceName  = this->APP_APP.operatingMode.isSimulation ? "VIRTUAL" : "REAL";
 
-    Serial.print("#MODE " + String(p_modeName) + (this->APP_APP.operatingMode.isSimulation ? " VIRTUAL\r\n" : " REAL\r\n"));
+    Serial.print("#MODE " + String(p_modeName) + " " + String(p_sourceName) + " " + String(p_bootName) + "\r\n");
 }
 
 /**
@@ -297,4 +363,21 @@ void BPLC::setIoStream(const bool IS_ENABLED)
         //Stream aus, keine weiteren Meldungen
     }
     Serial.print(IS_ENABLED ? "#IO STREAM ON\r\n" : "#IO STREAM OFF\r\n");
+}
+
+/**
+ * @brief  Meldet alle gesetzten Systemfehler in fester Form, Abschluss "#ERR END".
+ */
+void BPLC::printErrorList()
+{
+    ERROR_errorText errorText;
+    const uint8_t   ERROR_COUNT = this->systemErrorManager.getErrorCount();
+
+    for(uint8_t errorIndex = 0; errorIndex < ERROR_COUNT; errorIndex++)
+    {
+        const s_error_t* const P_ERROR = this->systemErrorManager.getError(errorIndex);
+        Serial.print("#ERR " + String((uint8_t)P_ERROR->errorCode) + " " + String((uint32_t)P_ERROR->timestamp) + " "
+                     + P_ERROR->file + " " + String(P_ERROR->line) + " " + errorText.getErrorCodeText(P_ERROR->errorCode) + "\r\n");
+    }
+    Serial.print("#ERR END\r\n");
 }

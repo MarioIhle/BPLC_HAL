@@ -125,7 +125,8 @@ void BPLC::tick()
       //Solange Netzwerk oder Hardware gemappt wird App nicht starten
          if(this->APP_APP.setup.to_setupDelay.check())
          {
-            this->setDeviceModeInternal(this->APP_APP.operatingMode.isSimulation ? APP_MODE__SIMULATION : APP_MODE__RUN);
+            //Gespeicherte Startbetriebsart: RUN, SIMULATION oder Hardware-Diagnose
+            this->setDeviceModeInternal(this->APP_APP.operatingMode.bootMode);
          }
       break;
       
@@ -213,7 +214,7 @@ void BPLC::setDeviceModeInternal(const e_APP_MODE_t MODE)
 
          case APP_MODE__DIAGNOSE:
             //OEN bleibt an, sonst wirken die vom Host geschriebenen Ausgaenge nicht
-            this->printLog("DEVICEMODE: DIAGNOSE", __FILENAME__, __LINE__);
+            this->printLog("DEVICEMODE: HARDWARE DIAGNOSE", __FILENAME__, __LINE__);
             this->APP_HAL.OEN.set();
             this->APP_HAL.LD1_DEVICE_STATE.blinkContinious(2, 150, 1000);
             this->beep(2, 50);

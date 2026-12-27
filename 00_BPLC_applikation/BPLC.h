@@ -69,7 +69,7 @@ typedef enum
     APP_MODE__STOP,        
     APP_MODE__RUN,
     APP_MODE__SAFE_STATE,
-    APP_MODE__DIAGNOSE,     //App steht, Host schreibt Ausgaenge, Eingaenge live
+    APP_MODE__DIAGNOSE,     //Hardware-Diagnose: App steht, echte Karten, Host schreibt Ausgaenge, Eingaenge live
     APP_MODE__SIMULATION,   //App laeuft auf virtuellen Karten, Host setzt Eingaenge
 
     APP_MODE__COUNT
@@ -128,12 +128,15 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     //Betriebsart: Diagnose, Simulation, Host-Textzeilen (08__operatingMode.cpp)
     void            setupOperatingMode  ();
     void            tickOperatingMode   ();
-    void            requestSimulation   (const bool IS_SIMULATION);
+    void            requestBootMode     (const e_APP_MODE_t MODE);
+    e_APP_MODE_t    loadBootMode        ();
     void            handleHostLine      (const String LINE);
     void            resetAllOutputs     ();
     void            printDeviceMode     ();
     void            printIoStates       ();
     void            setIoStream         (const bool IS_ENABLED);
+    void            printErrorList      ();
+    void            printNetworkNodes   ();
     //DeviceSettings
     Preferences     parameterFlash;
     void            setupParameterFlash ();
@@ -148,7 +151,9 @@ class BPLC: BPLC_logPrint, CRC16Calculator
 
         struct
         {
-            bool    isSimulation;       ///< Karten virtuell, beim Booten aus dem Flash gelesen
+            e_APP_MODE_t bootMode;      ///< RUN, SIMULATION oder DIAGNOSE, aus dem Flash, gilt nach INIT
+            bool    isSimulation;       ///< Karten virtuell (bootMode SIMULATION)
+            bool    isHostLostHandled;  ///< Diagnose ohne Host: Ausgaenge schon auf 0 gesetzt
             bool    isIoStreamEnabled;  ///< Geaenderte Kanaele laufend an den Host melden
             Timeout to_ioStream;        ///< Abstand der Stream-Meldungen
         }operatingMode;

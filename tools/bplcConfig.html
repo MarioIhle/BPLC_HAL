@@ -6,9 +6,12 @@
     (00_BPLC_applikation/03__controlpanel.cpp, 08__operatingMode.cpp).
 
     Rahmen:   "$ <Key> <Payload> %"
-    Zeilen:   "#DIAG OUT <Karte> <Adr> <Kanal> <Wert> [<Wert2>]"  Ausgang schreiben (nur DIAGNOSE)
+    Zeilen:   "#DIAG OUT <Karte> <Adr> <Kanal> <Wert> [<Wert2>]"  Ausgang schreiben (nur HW-DIAGNOSE)
               "#VEC IN|HZ <Karte> <Adr> <Kanal> <Wert>"           Eingang setzen (nur SIMULATION)
-    Antworten: "#EC ...", "#IO ...", "#IOC ..." (IO-Stream, nur Aenderungen), "#MODE ...", "#DIAG OK|ERR ..."
+    Antworten: "#EC ...", "#IO ...", "#IOC ..." (IO-Stream, nur Aenderungen), "#DIAG OK|ERR ...",
+               "#MODE <Betriebsart> <REAL|VIRTUAL> [<Startbetriebsart>]" (Startbetriebsart ab BPLC_HAL 2.8.1),
+               "#ERR <Code> <Zeit_ms> <Datei> <Zeile> <Text>" / "#ERR END" (Fehlerliste, Key 0x0D),
+               "#NET <MASTER|SLAVE|OFF> <Adr> <Zustand>", "#NODE <Adr> <Zustand> <OhneAntwort>" / "#NODE END" (Key 0x24)
 
     Start: Datei in Chrome oder Edge oeffnen (Firefox kennt kein Web Serial).
     Ein Port kann nur von einem Programm offen sein. Vor dem Flashen die MCU hier trennen.
@@ -20,7 +23,7 @@
 <title>BPLC Config</title>
 <style>
 /* Layout: Kopfleiste mit Sammelaktionen, darunter MCU-Spalten im Raster;
-   je Spalte Kopf (Name, Port, Identitaet), Betriebsartleiste, Reiter IO / Geraet / Befehle und Log */
+   je Spalte Kopf (Name, Port, Identitaet), Betriebsartleiste, MCU-Leiste, Reiter IO / Geraet / Fehler / Netzwerk / Senden und Log */
 :root
 {
     --bg: #eef1f5;
@@ -670,6 +673,19 @@ label.check
     gap: 6px;
     padding: 8px;
 }
+.mcu-status
+{
+    border-bottom: 1px solid var(--border);
+    background: var(--panel-2);
+}
+.mcu-status .mcu-row
+{
+    padding: 8px 12px;
+}
+.mcu-status .mcu-ind
+{
+    background: var(--panel);
+}
 .mcu-ind
 {
     display: flex;
@@ -697,6 +713,18 @@ label.check
     background: var(--led-amber);
     border-color: var(--led-amber);
     box-shadow: 0 0 8px color-mix(in srgb, var(--led-amber) 55%, transparent);
+}
+.led.orange.on
+{
+    background: var(--f-out);
+    border-color: var(--f-out);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--f-out) 55%, transparent);
+}
+.led.blue.on
+{
+    background: var(--m-sim);
+    border-color: var(--m-sim);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--m-sim) 55%, transparent);
 }
 .led.red.on
 {
@@ -856,23 +884,105 @@ label.check
     border-bottom: 0;
 }
 
-/* Befehle */
-.cmd-group
+/* Fehler */
+.tab-count
+{
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--err);
+    color: var(--on-strong);
+    font-size: 11px;
+}
+.error-list
 {
     display: flex;
     flex-direction: column;
-    gap: 6px;
 }
-.cmd-group.danger
+.error-row
 {
-    padding: 10px;
-    border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border));
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--err) 5%, transparent);
+    display: grid;
+    grid-template-columns: 3em 1fr;
+    gap: 2px 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
 }
-.cmd-group.danger .section-title
+.error-row:last-child
 {
+    border-bottom: 0;
+}
+.error-code
+{
+    grid-row: span 2;
+    font-family: var(--font-mono);
+    font-weight: 700;
     color: var(--err);
+}
+.error-text
+{
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.error-meta
+{
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.empty-hint
+{
+    color: var(--muted);
+    font-size: 13px;
+}
+.empty-hint.ok
+{
+    color: var(--ok);
+}
+
+/* Netzwerk */
+.node-table
+{
+    overflow-x: auto;
+}
+.node-table table
+{
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.node-table th
+{
+    text-align: left;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 3px 14px 3px 0;
+    border-bottom: 1px solid var(--border);
+}
+.node-table td
+{
+    padding: 4px 14px 4px 0;
+    border-bottom: 1px solid var(--border);
+}
+.node-table .badge
+{
+    margin-left: 0;
+}
+.badge.warn
+{
+    color: var(--warn);
+}
+.mono
+{
+    font-family: var(--font-mono);
+}
+
+/* Senden */
+.setting-value
+{
+    min-width: 92px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--muted);
 }
 input[type=number].short
 {
@@ -997,6 +1107,8 @@ const RECONNECT_DELAY_MS = 1000;
 const PARTIAL_LINE_FLUSH_MS = 300;
 const POLL_INTERVAL_MS = 700;               // Takt fuer Stream-Steuerung und IO-Abfrage bei Firmware ohne Stream
 const KEEPALIVE_INTERVAL_MS = 2000;         // Bei laufendem Stream: Betriebsart lesen, haelt den Host-Keepalive (5 s)
+const ERROR_POLL_INTERVAL_MS = 2000;        // Fehlerliste lesen, solange verbunden
+const NODE_POLL_INTERVAL_MS = 2000;         // Knotenliste lesen, solange der Reiter Netzwerk offen ist
 const INT_FLASH_MS = 150;
 const REQUEST_TIMEOUT_MS = 3000;
 const HOLD_MS = 1500;                       // Nach einer Eingabe Abfragewerte kurz nicht uebernehmen
@@ -1016,9 +1128,9 @@ const COLUMN_COLORS = ["#1f6feb", "#d9731a", "#11908f", "#b3369b", "#6f8a12", "#
 const KEY = {
     GET_ERRORS: 0x00, RESET_ERRORS: 0x01, GET_SETTINGS: 0x02, RESET_SETTINGS: 0x03, SOFT_RESET: 0x05,
     INVERT_ENCODER: 0x06, BUZZER: 0x07, BEEP_ENCODER: 0x08, RAM: 0x09, DISABLE_ERRORS: 0x0A,
-    GET_CARDS: 0x0B, GET_IO: 0x0C,
+    GET_CARDS: 0x0B, GET_IO: 0x0C, GET_ERROR_LIST: 0x0D,
     STOP: 0x10, RUN: 0x11, DIAGNOSE: 0x12, SIMULATION: 0x13, GET_MODE: 0x15, IO_STREAM: 0x16,
-    SET_ADDRESS: 0x20, NET_DEBUG: 0x21, RESET_NODES: 0x22, OBSERVE: 0x23,
+    SET_ADDRESS: 0x20, NET_DEBUG: 0x21, RESET_NODES: 0x22, OBSERVE: 0x23, GET_NODES: 0x24,
     EC_DEBUG: 0x29, DEFINE_MCU: 0x30,
 };
 
@@ -1028,62 +1140,62 @@ const MODES = {
     STOP: { label: "STOP", cls: "stop" },
     RUN: { label: "RUN", cls: "run" },
     SAFE: { label: "SAFE STATE", cls: "safe" },
-    DIAG: { label: "DIAGNOSE", cls: "diag" },
+    DIAG: { label: "HW-DIAGNOSE", cls: "diag" },
     SIM: { label: "SIMULATION", cls: "sim" },
 };
 /** Fallback fuer Firmware ohne "#MODE": Text aus "--> DEVICEMODE: ..." */
-const DEVICEMODE_TEXT = { "STOP": "STOP", "RUN": "RUN", "SAFE STATE": "SAFE", "DIAGNOSE": "DIAG", "SIMULATION": "SIM" };
+const DEVICEMODE_TEXT = { "STOP": "STOP", "RUN": "RUN", "SAFE STATE": "SAFE", "DIAGNOSE": "DIAG", "HARDWARE DIAGNOSE": "DIAG", "SIMULATION": "SIM" };
 
 const MODE_BUTTONS = [
     { mode: "RUN", key: KEY.RUN, label: "RUN", title: "Normalbetrieb mit echten Karten" },
     { mode: "STOP", key: KEY.STOP, label: "STOP", title: "App angehalten, Ausgänge aus" },
-    { mode: "DIAG", key: KEY.DIAGNOSE, label: "DIAGNOSE", title: "App steht, Ausgänge hier schalten, Eingänge live" },
+    { mode: "DIAG", key: KEY.DIAGNOSE, label: "HW-DIAGNOSE", title: "Hardware-Diagnose: App steht, echte Karten, Ausgänge hier schalten, Eingänge live" },
     { mode: "SIM", key: KEY.SIMULATION, label: "SIMULATION", title: "App läuft auf virtuellen Karten, Eingänge hier setzen" },
 ];
 
-const COMMAND_GROUPS = [
-    { title: "Abfragen", items: [
-        { key: KEY.GET_ERRORS, label: "Fehler lesen" },
-        { key: KEY.GET_SETTINGS, label: "Einstellungen" },
-        { key: KEY.RAM, label: "RAM" },
-        { key: KEY.GET_CARDS, label: "Karten" },
-        { key: KEY.GET_IO, label: "IO-Zustände" },
-        { key: KEY.GET_MODE, label: "Betriebsart" },
-    ] },
-    { title: "Fehler", items: [
-        { key: KEY.RESET_ERRORS, label: "Fehler quittieren" },
-    ] },
-    { title: "Netzwerk", id: "network", items: [
-        { key: KEY.NET_DEBUG, label: "Netz-Debug" },
-        { key: KEY.RESET_NODES, label: "Alle Knoten zurücksetzen", confirm: "Alle Knoten im Netz zurücksetzen? Wirkt nur am Master." },
-    ] },
-    { title: "Hardware", id: "hardware", items: [
-        { key: KEY.EC_DEBUG, label: "EC-Debugausgabe umschalten" },
-    ] },
-    { title: "Gefahrenbereich", danger: true, items: [
-        { key: KEY.SOFT_RESET, label: "Neustart", confirm: "MCU neu starten?" },
-        { key: KEY.DISABLE_ERRORS, label: "Fehlererkennung aus", confirm: "Fehlererkennung abschalten? Fehler werden danach nicht mehr gesetzt." },
-        { key: KEY.RESET_SETTINGS, label: "Einstellungen löschen", danger: true,
-          confirm: "Parameter-Flash löschen und Standardwerte laden? Adresse und MCU-Typ gehen verloren, die MCU startet neu." },
-    ] },
-];
+const ACK_ERRORS_COMMAND = { key: KEY.RESET_ERRORS, label: "Fehler quittieren" };
+const DISABLE_ERRORS_COMMAND = { key: KEY.DISABLE_ERRORS, label: "Fehlererkennung aus",
+                                 confirm: "Fehlererkennung abschalten? Fehler werden danach nicht mehr gesetzt." };
+const NET_DEBUG_COMMAND = { key: KEY.NET_DEBUG, label: "Netz-Debug" };
+const RESET_NODES_COMMAND = { key: KEY.RESET_NODES, label: "Alle Knoten neu starten",
+                              confirm: "Alle Knoten im Netz neu starten? Wirkt nur am Master." };
+const RESET_SETTINGS_COMMAND = { key: KEY.RESET_SETTINGS, label: "Einstellungen löschen",
+                                 confirm: "Parameter-Flash löschen und Standardwerte laden? Adresse und MCU-Typ gehen verloren, die MCU startet neu." };
+const SOFT_RESET_COMMAND = { key: KEY.SOFT_RESET, label: "Neustart", confirm: "MCU neu starten?" };
 
 /** Einstellungen, die die Firmware umschaltet; Feld aus "Einstellungen lesen" */
 const SETTING_TOGGLES = [
     { key: KEY.BUZZER, field: "buzzer", label: "Buzzer" },
     { key: KEY.BEEP_ENCODER, field: "encoderBeep", label: "Ton bei Encoder" },
     { key: KEY.INVERT_ENCODER, field: "encoderInverted", label: "Encoder invertiert" },
-    { key: KEY.OBSERVE, field: "observe", label: "Netzverbindung überwachen" },
 ];
+const OBSERVE_TOGGLE = { key: KEY.OBSERVE, field: "observe", label: "Netzverbindung überwachen" };
 
 const BROADCAST = [
     { key: KEY.STOP, label: "Betriebsart: STOP" },
-    { key: KEY.RUN, label: "Betriebsart: RUN", confirm: "In RUN schalten? Simulierte MCUs starten dabei mit echten Karten neu." },
-    { key: KEY.DIAGNOSE, label: "Betriebsart: DIAGNOSE", confirm: "In DIAGNOSE schalten? Die Apps stoppen, alle Ausgänge gehen auf 0." },
-    { key: KEY.SIMULATION, label: "Betriebsart: SIMULATION", confirm: "In SIMULATION schalten? MCUs mit echten Karten starten mit virtuellen Karten neu." },
-    ...COMMAND_GROUPS.flatMap(group => group.items.map(item => Object.assign({}, item, { label: group.title + ": " + item.label }))),
-    ...SETTING_TOGGLES.map(toggle => ({ key: toggle.key, label: "Umschalten: " + toggle.label })),
+    { key: KEY.RUN, label: "Betriebsart: RUN", confirm: "In RUN schalten? MCUs aus SIMULATION oder HW-DIAGNOSE starten dabei neu." },
+    { key: KEY.DIAGNOSE, label: "Betriebsart: HW-DIAGNOSE", confirm: "In HW-DIAGNOSE schalten? Die MCUs starten mit echten Karten neu, die Apps stoppen, alle Ausgänge gehen auf 0." },
+    { key: KEY.SIMULATION, label: "Betriebsart: SIMULATION", confirm: "In SIMULATION schalten? Die MCUs starten mit virtuellen Karten neu." },
+    SOFT_RESET_COMMAND,
+    Object.assign({}, ACK_ERRORS_COMMAND, { label: "Fehler: quittieren" }),
+    Object.assign({}, DISABLE_ERRORS_COMMAND, { label: "Fehler: Fehlererkennung aus" }),
+    Object.assign({}, NET_DEBUG_COMMAND, { label: "Netzwerk: Netz-Debug" }),
+    Object.assign({}, RESET_NODES_COMMAND, { label: "Netzwerk: Alle Knoten neu starten" }),
+    Object.assign({}, RESET_SETTINGS_COMMAND, { label: "Gerät: Einstellungen löschen" }),
+    ...SETTING_TOGGLES.concat([OBSERVE_TOGGLE]).map(toggle => ({ key: toggle.key, label: "Umschalten: " + toggle.label })),
 ];
+
+/** Zustaende aus "#NET" und "#NODE" (BertaNetPorts e_COM_NODE_STATE_t) */
+const NODE_STATES = {
+    NOT_AVAILABLE: { label: "nicht erreichbar", cls: "err" },
+    ATTACHING: { label: "verbindet", cls: "warn" },
+    RESYNC: { label: "Ports abgleichen", cls: "warn" },
+    AVAILABLE: { label: "verbunden", cls: "ok" },
+    DEBUG: { label: "verbunden, Debug", cls: "warn" },
+    NO_SLAVE: { label: "keine Slaves", cls: "warn" },
+};
+const NET_ROLES = { MASTER: "Master", SLAVE: "Slave", OFF: "Netz aus" };
+const MASTER_NODE_ADDRESS = 1;
 
 const MCU_TYPES = [
     { payload: 0, label: "MCU11revA" },
@@ -1094,10 +1206,10 @@ const MCU_TYPES = [
 const MCU_ENUM_NAMES = { 0: "nicht definiert", 1: "MCU11revA", 2: "MCU11revB", 3: "MCU11revC" };
 /** Anzeige der MCU11-Kanaele (Kanal = MCU_CHANNEL__* + 1); Encoder und INT-Zaehler werden nicht gezeigt */
 const MCU_INDICATORS = [
-    { channel: 5, label: "LD1", kind: "led", title: "Status-LED 1 (Betriebsart)" },
-    { channel: 6, label: "LD2", kind: "led", title: "Status-LED 2" },
-    { channel: 7, label: "LD3", kind: "led", title: "Status-LED 3" },
-    { channel: 3, label: "OEN", kind: "oen", title: "Output Enable der Erweiterungskarten" },
+    { channel: 5, label: "Device", kind: "led", color: "orange", title: "LD1: Betriebsart" },
+    { channel: 6, label: "Com", kind: "led", color: "blue", title: "LD2: Netzwerk" },
+    { channel: 7, label: "Error", kind: "led", color: "red", title: "LD3: Fehler" },
+    { channel: 3, label: "OEN", kind: "oen", color: "red", title: "Output Enable der Erweiterungskarten" },
     { channel: 8, label: "INT", kind: "int", title: "Interrupts der Eingangskarten seit dem Start, blinkt bei jedem neuen" },
     { channel: 2, label: "Buzzer", kind: "buzzer", title: "Buzzer" },
 ];
@@ -1116,7 +1228,7 @@ const TEMP_TYPES = new Set(["PT100", "PT1000", "PTC"]);
 const DIMMABLE_CARDS = new Set(["DO11", "PPO11"]);
 
 const DIAG_ERRORS = {
-    NOT_IN_DIAGNOSE: "Die MCU ist nicht in DIAGNOSE.",
+    NOT_IN_DIAGNOSE: "Die MCU ist nicht in HW-DIAGNOSE.",
     INVALID_LINE: "Die MCU hat die Zeile nicht verstanden.",
     CARD_NOT_FOUND: "Karte mit dieser Adresse ist nicht angelegt.",
     CHANNEL_FREE: "Der Kanal ist nicht belegt.",
@@ -1169,6 +1281,16 @@ function el(tag, props, children)
         node.append(child);
     }
     return node;
+}
+
+/** Laufzeit seit dem Start der MCU (millis) als h:mm:ss */
+function formatUptime(time_ms)
+{
+    const totalSeconds = Math.floor(time_ms / 1000);
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    return hours + ":" + String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
 }
 
 function clamp01(value)
@@ -1241,6 +1363,59 @@ function saveStore()
     }
 }
 
+/** Buzzer-Ton im Browser (Web Audio). Der Browser erlaubt Ton erst nach einer Bedienung der Seite. */
+const BUZZER_FREQUENCY_HZ = 2700;
+const BUZZER_VOLUME = 0.06;
+const BUZZER_RAMP_S = 0.005;
+let audioContext = null;
+
+function getAudioContext()
+{
+    if((null === audioContext) && (window.AudioContext || window.webkitAudioContext))
+    {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if(audioContext && ("suspended" === audioContext.state))
+    {
+        audioContext.resume();
+    }
+    return audioContext;
+}
+
+class BuzzerSound
+{
+    constructor()
+    {
+        this.gain = null;
+        this.isOn = false;
+    }
+
+    set(isOn)
+    {
+        const context = (isOn || this.gain) ? getAudioContext() : null;
+        if((isOn !== this.isOn) && context)
+        {
+            if(null === this.gain)
+            {
+                const oscillator = context.createOscillator();
+                this.gain = context.createGain();
+                oscillator.type = "square";
+                oscillator.frequency.value = BUZZER_FREQUENCY_HZ;
+                this.gain.gain.value = 0;
+                oscillator.connect(this.gain).connect(context.destination);
+                oscillator.start();
+            }
+            // Kurze Rampe, sonst knackt es beim Ein- und Ausschalten
+            this.gain.gain.setTargetAtTime(isOn ? BUZZER_VOLUME : 0, context.currentTime, BUZZER_RAMP_S);
+            this.isOn = isOn;
+        }
+        else
+        {
+            // Zustand unveraendert oder kein Audio verfuegbar
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // Eine MCU-Spalte
 // ---------------------------------------------------------------------------------------
@@ -1249,7 +1424,7 @@ class McuPanel
     constructor(cfg, index)
     {
         this.cfg = Object.assign({ id: Date.now() + Math.random(), name: "", baud: DEFAULT_BAUD, usbId: "", ordinal: 0,
-                                   selected: true, wasConnected: false, tab: "io", live: false,
+                                   selected: true, wasConnected: false, tab: "io", live: false, sound: false,
                                    color: COLUMN_COLORS[index % COLUMN_COLORS.length] }, cfg);
         this.port = null;
         this.reader = null;
@@ -1263,6 +1438,7 @@ class McuPanel
         this.pendingNodes = [];
         this.logCount = 0;
         this.commandButtons = [];
+        this.toggleRows = [];
         this.widgets = new Map();       // "Typ|Adr|Kanal" -> { update(entry) }
         this.holds = new Map();         // "Typ|Adr|Kanal" -> Zeitpunkt der letzten Eingabe
         this.ioSignature = "";
@@ -1270,12 +1446,15 @@ class McuPanel
         this.startupTimer = null;
         this.bootTimer = null;
         this.pollTimer = null;
+        this.buzzer = new BuzzerSound();
         this.resetDeviceState();
         this.buildDom();
         this.selectTab(this.cfg.tab);
         this.renderInfo();
         this.renderMode();
         this.renderIo();
+        this.renderErrors();
+        this.renderNetwork();
         this.updateState();
     }
 
@@ -1288,7 +1467,15 @@ class McuPanel
         this.ioPending = null;
         this.mode = null;
         this.cardSource = null;
-        this.caps = { cards: true, io: true, mode: true, stream: true };
+        this.bootMode = null;           // Startbetriebsart aus "#MODE" (ab 2.8.1), null = unbekannt
+        this.caps = { cards: true, io: true, mode: true, stream: true, errorList: true, nodes: true };
+        this.errors = null;             // [{code, time, file, line, text}] aus "#ERR", null = noch nicht gelesen
+        this.errorsPending = null;
+        this.errorPollAt = 0;
+        this.net = null;                // {role, addr, state} aus "#NET"
+        this.nodes = null;              // [{addr, state, misses}] aus "#NODE"
+        this.nodesPending = null;
+        this.nodePollAt = 0;
         this.isStreamOn = false;        // MCU meldet Aenderungen selbst ("#IOC")
         this.lastKeepAlive = 0;
         this.pending = null;            // {kind, at}: offene Anfrage, fuer "host command not executable"
@@ -1346,23 +1533,48 @@ class McuPanel
         }
         this.chkLive = el("input", { type: "checkbox", checked: this.cfg.live });
         this.chkLive.addEventListener("change", () => { this.cfg.live = this.chkLive.checked; saveStore(); });
+        this.chkSound = el("input", { type: "checkbox", checked: this.cfg.sound });
+        this.chkSound.addEventListener("change", () =>
+        {
+            this.cfg.sound = this.chkSound.checked;
+            saveStore();
+            if(this.chkSound.checked)
+            {
+                // Bedienung nutzen, um Audio freizugeben
+                getAudioContext();
+            }
+            else
+            {
+                this.buzzer.set(false);
+            }
+        });
+        const btnAckErrors = el("button", { textContent: "Fehler quittieren", title: "Key 0x01, setzt alle Fehler zurück" });
+        btnAckErrors.addEventListener("click", () => this.runCommand(ACK_ERRORS_COMMAND));
+        const btnReset = el("button", { textContent: "Neustart", title: "Key 0x05, MCU neu starten" });
+        btnReset.addEventListener("click", () => this.runCommand(SOFT_RESET_COMMAND));
+        this.commandButtons.push(btnAckErrors, btnReset);
         const modeBar = el("div", { className: "mode-bar" }, [
             el("div", { className: "row" }, [this.modeBadge, this.sourceBadge]),
             segmented,
-            el("label", { className: "check", title: "IO-Zustände laufend abfragen. In DIAGNOSE und SIMULATION immer." }, [this.chkLive, "Live"]),
+            el("div", { className: "row" }, [btnAckErrors, btnReset]),
+            el("label", { className: "check", title: "IO-Zustände laufend abfragen. In HW-DIAGNOSE und SIMULATION immer." }, [this.chkLive, "Live"]),
+            el("label", { className: "check", title: "Buzzer der MCU im Browser hörbar machen" }, [this.chkSound, "Ton"]),
         ]);
 
         // Reiter
         this.tabButtons = {};
-        this.tabPanes = { io: this.buildIoPane(), device: this.buildDevicePane(), commands: this.buildCommandPane() };
+        this.tabPanes = { io: this.buildIoPane(), device: this.buildDevicePane(), errors: this.buildErrorPane(),
+                          network: this.buildNetworkPane(), send: this.buildSendPane() };
+        this.errorCountBadge = el("span", { className: "tab-count", hidden: true });
         const tabs = el("div", { className: "tabs" });
-        for(const [id, label] of [["io", "IO"], ["device", "Gerät"], ["commands", "Befehle"]])
+        for(const [id, label] of [["io", "IO"], ["device", "Gerät"], ["errors", "Fehler"], ["network", "Netzwerk"], ["send", "Senden"]])
         {
             const node = el("button", { className: "tab", textContent: label });
             node.addEventListener("click", () => { this.selectTab(id); saveStore(); });
             tabs.append(node);
             this.tabButtons[id] = node;
         }
+        this.tabButtons.errors.append(this.errorCountBadge);
 
         // Log
         this.logView = el("pre", { className: "log" });
@@ -1377,12 +1589,13 @@ class McuPanel
         btnSave.addEventListener("click", () => this.saveLog());
         const logTools = el("div", { className: "row log-tools" }, [this.filterInput,
             el("label", { className: "check", title: "BPLC-Logblöcke in eine Zeile fassen" }, [this.chkMerge, "Blöcke"]),
-            el("label", { className: "check", title: "Zyklische #IO-Zeilen und #DIAG OK anzeigen" }, [this.chkProto, "Abfragen"]),
+            el("label", { className: "check", title: "Zyklische Antworten (#IO, #MODE, #ERR, #NODE, #DIAG OK) anzeigen" }, [this.chkProto, "Abfragen"]),
             el("label", { className: "check" }, [this.chkScroll, "Mitlaufen"]), btnClear, btnSave]);
         const logBox = el("details", { className: "log-box", open: true }, [el("summary", { textContent: "Log" }), logTools, this.logView]);
 
+        this.mcuStatus = el("div", { className: "mcu-status", hidden: true });
         this.root = el("section", { className: "mcu" },
-                       [head, modeBar, tabs, this.tabPanes.io, this.tabPanes.device, this.tabPanes.commands, logBox]);
+                       [head, modeBar, this.mcuStatus, tabs, ...Object.values(this.tabPanes), logBox]);
         this.applyColor();
     }
 
@@ -1393,8 +1606,8 @@ class McuPanel
         this.ioHint = el("span", { className: "hint" });
         this.virtualNote = el("div", { className: "note info", hidden: true,
             textContent: "Die MCU arbeitet mit virtuellen Karten: Ausgänge schalten nur virtuell, echte Relais bleiben aus. "
-                       + "Für echte Ausgänge RUN wählen (Neustart mit echten Karten) und dann DIAGNOSE. "
-                       + "Firmware mit Build-Flag BPLC_VIRTUAL_EC bleibt immer virtuell." });
+                       + "Ab BPLC_HAL 2.8.1 startet HW-DIAGNOSE immer mit echten Karten neu. "
+                       + "Firmware mit Build-Flag BPLC_VIRTUAL_EC hat keine echten Karten und bleibt in SIMULATION." });
         const btnCards = el("button", { textContent: "Karten lesen", title: "Kommando 0x0B" });
         btnCards.addEventListener("click", () => this.requestCards(false));
         const btnIo = el("button", { textContent: "IO lesen", title: "Kommando 0x0C" });
@@ -1406,65 +1619,76 @@ class McuPanel
     buildDevicePane()
     {
         this.infoList = el("dl", { className: "kv" });
-        this.toggleRows = [];
         const toggles = el("div", { className: "toggles" });
+
+        this.addressValue = el("span", { className: "setting-value" });
+        this.addressInput = el("input", { type: "number", className: "short", min: 0, max: NETWORK_ADDRESS_MAX, value: 1, title: "0 = Netzwerk aus" });
+        const btnAddress = el("button", { textContent: "Setzen", title: "Key 0x20. Ändern: erst 0 setzen (Netz aus, Neustart), dann die neue Adresse" });
+        btnAddress.addEventListener("click", () => this.setAddress());
+        toggles.append(el("div", { className: "toggle-row" }, [el("span", { textContent: "Netzwerkadresse" }),
+            el("div", { className: "row" }, [this.addressValue, this.addressInput, btnAddress])]));
+
+        this.mcuValue = el("span", { className: "setting-value" });
+        this.mcuSelect = el("select", {}, MCU_TYPES.map(type => el("option", { value: type.payload, textContent: type.label })));
+        const btnMcu = el("button", { textContent: "Setzen", title: "Key 0x30, MCU startet neu" });
+        btnMcu.addEventListener("click", () => this.setMcu());
+        toggles.append(el("div", { className: "toggle-row" }, [el("span", { textContent: "MCU-Typ" }),
+            el("div", { className: "row" }, [this.mcuValue, this.mcuSelect, btnMcu])]));
+        this.commandButtons.push(btnAddress, btnMcu);
+
         for(const toggle of SETTING_TOGGLES)
         {
-            const node = el("button", { className: "switch unknown", title: "Schaltet in der MCU um und speichert im Flash" });
-            node.setAttribute("role", "switch");
-            node.append(el("span", { className: "knob" }));
-            node.addEventListener("click", () => this.sendCommand(toggle.key, 0, toggle.label));
-            toggles.append(el("div", { className: "toggle-row" }, [el("span", { textContent: toggle.label }), node]));
-            this.toggleRows.push({ toggle: toggle, node: node });
-            this.commandButtons.push(node);
+            toggles.append(this.buildToggleRow(toggle));
         }
-        const btnRefresh = el("button", { textContent: "Einstellungen lesen" });
+        const btnResetSettings = this.commandButton(RESET_SETTINGS_COMMAND, "danger");
+        toggles.append(el("div", { className: "toggle-row" }, [el("span", { textContent: "Parameter-Flash" }), btnResetSettings]));
+
+        const btnRefresh = el("button", { textContent: "Einstellungen lesen", title: "Key 0x02" });
         btnRefresh.addEventListener("click", () => this.requestOverview(false));
-        this.commandButtons.push(btnRefresh);
+        const btnRam = el("button", { textContent: "RAM lesen", title: "Key 0x09" });
+        btnRam.addEventListener("click", () => this.sendCommand(KEY.RAM, 0, "RAM lesen"));
+        this.commandButtons.push(btnRefresh, btnRam);
         return el("div", { className: "pane" }, [
-            el("div", { className: "row toolbar" }, [btnRefresh]),
+            el("div", { className: "row toolbar" }, [btnRefresh, btnRam]),
             el("h4", { className: "section-title", textContent: "Gerät" }), this.infoList,
             el("h4", { className: "section-title", textContent: "Einstellungen" }), toggles,
         ]);
     }
 
-    buildCommandPane()
+    buildErrorPane()
     {
-        const nodes = [];
-        for(const group of COMMAND_GROUPS)
-        {
-            const row = el("div", { className: "row" });
-            for(const item of group.items)
-            {
-                const node = el("button", { textContent: item.label, className: item.danger ? "danger" : "", title: "Key 0x" + hex2(item.key) });
-                node.addEventListener("click", () => this.runCommand(item));
-                row.append(node);
-                this.commandButtons.push(node);
-            }
-            if("network" === group.id)
-            {
-                this.addressInput = el("input", { type: "number", className: "short", min: 0, max: NETWORK_ADDRESS_MAX, value: 1, title: "0 = Netzwerk aus" });
-                const node = el("button", { textContent: "Adresse setzen", title: "Key 0x20, MCU startet bei 0 neu" });
-                node.addEventListener("click", () => this.setAddress());
-                row.append(el("span", { className: "spacer" }), this.addressInput, node);
-                this.commandButtons.push(node);
-            }
-            else if("hardware" === group.id)
-            {
-                this.mcuSelect = el("select", {}, MCU_TYPES.map(type => el("option", { value: type.payload, textContent: type.label })));
-                const node = el("button", { textContent: "MCU-Typ setzen", title: "Key 0x30, MCU startet neu" });
-                node.addEventListener("click", () => this.setMcu());
-                row.append(el("span", { className: "spacer" }), this.mcuSelect, node);
-                this.commandButtons.push(node);
-            }
-            else
-            {
-                // Gruppe ohne Eingabefeld
-            }
-            nodes.push(el("div", { className: "cmd-group" + (group.danger ? " danger" : "") },
-                          [el("h4", { className: "section-title", textContent: group.title }), row]));
-        }
+        this.errorList = el("div", { className: "error-list" });
+        this.errorHint = el("span", { className: "hint" });
+        const btnRead = el("button", { textContent: "Fehler lesen", title: "Key 0x0D, bei älterer Firmware 0x00" });
+        btnRead.addEventListener("click", () => this.requestErrors(false));
+        const btnAck = this.commandButton(ACK_ERRORS_COMMAND, "");
+        const btnDisable = this.commandButton(DISABLE_ERRORS_COMMAND, "danger");
+        this.commandButtons.push(btnRead);
+        return el("div", { className: "pane" }, [el("div", { className: "row toolbar" }, [btnRead, btnAck, btnDisable, this.errorHint]),
+                                                 this.errorList]);
+    }
 
+    buildNetworkPane()
+    {
+        this.netInfo = el("dl", { className: "kv" });
+        this.netNote = el("div", { className: "note info", hidden: true });
+        this.nodeTable = el("div", { className: "node-table" });
+        this.nodeHint = el("span", { className: "hint" });
+        const btnRead = el("button", { textContent: "Knoten lesen", title: "Key 0x24" });
+        btnRead.addEventListener("click", () => this.requestNodes(false));
+        this.commandButtons.push(btnRead);
+        const toggles = el("div", { className: "toggles" }, [this.buildToggleRow(OBSERVE_TOGGLE)]);
+        return el("div", { className: "pane" }, [
+            el("div", { className: "row toolbar" }, [btnRead, this.commandButton(NET_DEBUG_COMMAND, ""),
+                                                     this.commandButton(RESET_NODES_COMMAND, ""), this.nodeHint]),
+            this.netInfo, this.netNote,
+            el("h4", { className: "section-title", textContent: "Knoten" }), this.nodeTable,
+            el("h4", { className: "section-title", textContent: "Einstellungen" }), toggles,
+        ]);
+    }
+
+    buildSendPane()
+    {
         this.sendInput = el("input", { type: "text", className: "send-input", placeholder: "#VEC IN DIN11 1 3 1  oder  24 0B 00 25" });
         this.sendMode = el("select", {}, [el("option", { value: "text", textContent: "Text + LF" }),
                                           el("option", { value: "hex", textContent: "Hex" })]);
@@ -1472,10 +1696,29 @@ class McuPanel
         btnSend.addEventListener("click", () => this.sendFree());
         this.sendInput.addEventListener("keydown", event => { if("Enter" === event.key) { this.sendFree(); } });
         this.commandButtons.push(btnSend);
-        nodes.push(el("div", { className: "cmd-group" }, [el("h4", { className: "section-title", textContent: "Freies Senden" }),
-                                                         el("div", { className: "row" }, [this.sendInput, this.sendMode, btnSend])]));
-        nodes.push(el("div", { className: "hint", textContent: "Adresse ändern: erst 0 setzen (Netz aus, Neustart), dann die neue Adresse." }));
-        return el("div", { className: "pane" }, nodes);
+        return el("div", { className: "pane" }, [el("h4", { className: "section-title", textContent: "Freies Senden" }),
+                                                 el("div", { className: "row" }, [this.sendInput, this.sendMode, btnSend])]);
+    }
+
+    /** Knopf fuer ein festes Kommando, mit Rueckfrage aus der Kommandobeschreibung */
+    commandButton(item, className)
+    {
+        const node = el("button", { textContent: item.label, className: className, title: "Key 0x" + hex2(item.key) });
+        node.addEventListener("click", () => this.runCommand(item));
+        this.commandButtons.push(node);
+        return node;
+    }
+
+    /** Schalter fuer eine Einstellung, die die Firmware umschaltet und im Flash speichert */
+    buildToggleRow(toggle)
+    {
+        const node = el("button", { className: "switch unknown", title: "Schaltet in der MCU um und speichert im Flash" });
+        node.setAttribute("role", "switch");
+        node.append(el("span", { className: "knob" }));
+        node.addEventListener("click", () => this.sendCommand(toggle.key, 0, toggle.label));
+        this.toggleRows.push({ toggle: toggle, node: node });
+        this.commandButtons.push(node);
+        return el("div", { className: "toggle-row" }, [el("span", { textContent: toggle.label }), node]);
     }
 
     applyColor()
@@ -1485,13 +1728,18 @@ class McuPanel
 
     selectTab(id)
     {
-        const tab = this.tabPanes[id] ? id : "io";
+        // Frueherer Reiter "Befehle" heisst jetzt "Senden"
+        const wanted = ("commands" === id) ? "send" : id;
+        const tab = this.tabPanes[wanted] ? wanted : "io";
         this.cfg.tab = tab;
         for(const [key, pane] of Object.entries(this.tabPanes))
         {
             pane.hidden = (key !== tab);
             this.tabButtons[key].classList.toggle("active", key === tab);
         }
+        // Beim Oeffnen sofort lesen, nicht erst nach dem Abfrageintervall
+        this.nodePollAt = 0;
+        this.errorPollAt = 0;
     }
 
     // ----- Verbindung -------------------------------------------------------------------
@@ -1578,6 +1826,7 @@ class McuPanel
 
     async disconnect(isUserAction)
     {
+        this.buzzer.set(false);
         this.stopTimers();
         this.keepReading = false;
         if(this.reader)
@@ -1621,6 +1870,7 @@ class McuPanel
     /** USB abgezogen: Port ist ungueltig, beim Wiederstecken neu zuordnen */
     onPortLost()
     {
+        this.buzzer.set(false);
         this.keepReading = false;
         this.stopTimers();
         this.isConnected = false;
@@ -1741,21 +1991,10 @@ class McuPanel
         {
             // Abgebrochen
         }
-        else if(KEY.GET_CARDS === item.key)
+        else if(KEY.RESET_ERRORS === item.key)
         {
-            this.requestCards(false);
-        }
-        else if(KEY.GET_IO === item.key)
-        {
-            this.requestIo(false);
-        }
-        else if(KEY.GET_MODE === item.key)
-        {
-            this.requestMode(false);
-        }
-        else if(KEY.GET_SETTINGS === item.key)
-        {
-            this.requestOverview(false);
+            this.sendCommand(item.key, 0, item.label);
+            this.errorPollAt = 0;
         }
         else
         {
@@ -1766,19 +2005,26 @@ class McuPanel
     requestModeChange(button)
     {
         const IS_VIRTUAL = ("VIRTUAL" === this.cardSource);
+        const IS_BOOT_KNOWN = (null !== this.bootMode);
+        // Ab 2.8.1 ist RUN, SIM und DIAG je eine Startbetriebsart, ein Wechsel startet die MCU neu
+        const IS_REBOOT = IS_BOOT_KNOWN
+            ? (("STOP" !== button.mode) && (button.mode !== this.bootMode))
+            : ((("RUN" === button.mode) && IS_VIRTUAL) || (("SIM" === button.mode) && (!IS_VIRTUAL)));
+        const REBOOT_TEXT = "Die MCU speichert die Betriebsart und startet darin neu.\n\n";
         let question = "";
-        if(("RUN" === button.mode) && IS_VIRTUAL)
+        if("RUN" === button.mode)
         {
-            question = "Die MCU startet mit den echten Karten neu und geht in RUN.";
+            question = IS_REBOOT ? (REBOOT_TEXT + "RUN: Normalbetrieb mit echten Karten.") : "";
         }
-        else if(("SIM" === button.mode) && (!IS_VIRTUAL))
+        else if("SIM" === button.mode)
         {
-            question = "Die MCU startet mit virtuellen Karten neu. Die App läuft, Ausgänge schalten nichts, Eingänge setzt du hier.";
+            question = IS_REBOOT ? (REBOOT_TEXT + "SIMULATION: Die App läuft auf virtuellen Karten, Ausgänge schalten nichts, Eingänge setzt du hier.") : "";
         }
         else if(("DIAG" === button.mode) && ("DIAG" !== this.mode))
         {
-            question = "Die App stoppt. Alle Ausgänge gehen auf 0 und lassen sich danach hier schalten. "
-                     + "Ohne Verbindung geht die MCU nach 5 s in STOP.";
+            question = (IS_REBOOT ? REBOOT_TEXT : "")
+                     + "HW-DIAGNOSE: Die App stoppt, die Karten sind echt. Alle Ausgänge gehen auf 0 und lassen sich hier schalten. "
+                     + "Ohne Verbindung gehen sie nach 5 s wieder auf 0. Die MCU bleibt in HW-DIAGNOSE, bis RUN oder SIMULATION gewählt wird.";
             if("SAFE" === this.mode)
             {
                 question += "\n\nDie MCU ist im SAFE STATE: Ausgänge lassen sich trotz Fehler schalten.";
@@ -1889,6 +2135,39 @@ class McuPanel
         }
     }
 
+    /** Fehlerliste lesen; aeltere Firmware ohne 0x0D gibt die Liste nur als Logblock aus */
+    requestErrors(isSilent)
+    {
+        this.errorPollAt = Date.now();
+        if(this.caps.errorList)
+        {
+            this.setPending("errors");
+            this.sendCommand(KEY.GET_ERROR_LIST, 0, "Fehler lesen", isSilent);
+        }
+        else if(!isSilent)
+        {
+            this.sendCommand(KEY.GET_ERRORS, 0, "Fehler lesen (Log)");
+        }
+        else
+        {
+            // Ohne Fehlerliste nicht zyklisch lesen: 0x00 piept und fuellt das Log
+        }
+    }
+
+    requestNodes(isSilent)
+    {
+        this.nodePollAt = Date.now();
+        if(this.caps.nodes)
+        {
+            this.setPending("nodes");
+            this.sendCommand(KEY.GET_NODES, 0, "Knoten lesen", isSilent);
+        }
+        else
+        {
+            // Firmware kennt die Knotenliste nicht
+        }
+    }
+
     /** Naechster Schritt der Startabfrage nach einer Antwort oder einem unbekannten Kommando */
     continueChain(finished)
     {
@@ -1943,6 +2222,8 @@ class McuPanel
         this.renderInfo();
         this.renderMode();
         this.renderIo();
+        this.renderErrors();
+        this.renderNetwork();
         clearTimeout(this.bootTimer);
         this.bootTimer = setTimeout(() => { this.startupTries = 0; this.startupRequest(); }, BOOT_SETTLE_MS);
     }
@@ -1984,6 +2265,23 @@ class McuPanel
         {
             // Keine Live-Anzeige gewuenscht
         }
+
+        const IS_IDLE = (this.isConnected && (!this.isChain) && (!this.isPendingOpen()) && (undefined !== this.info.address));
+        const IS_ERROR_POLL_DUE = (this.caps.errorList && (ERROR_POLL_INTERVAL_MS <= (Date.now() - this.errorPollAt)));
+        const IS_NODE_POLL_DUE = (this.caps.nodes && ("network" === this.cfg.tab)
+                                  && (NODE_POLL_INTERVAL_MS <= (Date.now() - this.nodePollAt)));
+        if(IS_IDLE && IS_ERROR_POLL_DUE)
+        {
+            this.requestErrors(true);
+        }
+        else if(IS_IDLE && IS_NODE_POLL_DUE)
+        {
+            this.requestNodes(true);
+        }
+        else
+        {
+            // Nichts faellig oder Antwort offen
+        }
     }
 
     // ----- Empfang ----------------------------------------------------------------------
@@ -2015,7 +2313,8 @@ class McuPanel
     {
         const trimmed = line.trim();
         this.parseLine(trimmed);
-        const IS_POLL_LINE = /^#IOC?\b/.test(trimmed) || /^#DIAG OK\b/.test(trimmed) || /^#MODE\b/.test(trimmed);
+        // "#ERR UNKNOWN LINE ..." ist eine Antwort auf eine falsche Textzeile und bleibt sichtbar
+        const IS_POLL_LINE = /^#(IOC?|MODE|NET|NODE)\b/.test(trimmed) || /^#ERR (\d|END)/.test(trimmed) || /^#DIAG OK\b/.test(trimmed);
         if((!IS_POLL_LINE) || this.chkProto.checked)
         {
             this.displayLine(line);
@@ -2051,14 +2350,56 @@ class McuPanel
         {
             this.isStreamOn = false;
         }
-        else if((match = /^#MODE (\S+)(?: (\S+))?$/.exec(line)))
+        else if((match = /^#MODE (\S+)(?: (\S+))?(?: (\S+))?$/.exec(line)))
         {
+            this.bootMode = match[3] || null;
             this.setMode(match[1], match[2] || null);
             if(this.pending && ("mode" === this.pending.kind))
             {
                 this.pending = null;
                 this.continueChain("mode");
             }
+        }
+        else if("#ERR END" === line)
+        {
+            this.errors = this.errorsPending || [];
+            this.errorsPending = null;
+            if(this.pending && ("errors" === this.pending.kind))
+            {
+                this.pending = null;
+            }
+            this.renderErrors();
+        }
+        else if((match = /^#ERR (\d+) (\d+) (\S+) (\d+) ?(.*)$/.exec(line)))
+        {
+            if(null === this.errorsPending)
+            {
+                this.errorsPending = [];
+            }
+            this.errorsPending.push({ code: Number(match[1]), time: Number(match[2]), file: match[3], line: Number(match[4]), text: match[5] });
+        }
+        else if((match = /^#NET (\S+) (\d+) (\S+)$/.exec(line)))
+        {
+            this.net = { role: match[1], addr: Number(match[2]), state: match[3] };
+            this.nodesPending = [];
+        }
+        else if((match = /^#NODE (\d+) (\S+)(?: (\d+))?$/.exec(line)))
+        {
+            if(null === this.nodesPending)
+            {
+                this.nodesPending = [];
+            }
+            this.nodesPending.push({ addr: Number(match[1]), state: match[2], misses: (undefined === match[3]) ? null : Number(match[3]) });
+        }
+        else if("#NODE END" === line)
+        {
+            this.nodes = this.nodesPending || [];
+            this.nodesPending = null;
+            if(this.pending && ("nodes" === this.pending.kind))
+            {
+                this.pending = null;
+            }
+            this.renderNetwork();
         }
         else if((match = /^#DIAG ERR (\S+)/.exec(line)))
         {
@@ -2147,6 +2488,16 @@ class McuPanel
         {
             this.caps.io = false;
             this.renderIo();
+        }
+        else if("errors" === kind)
+        {
+            this.caps.errorList = false;
+            this.renderErrors();
+        }
+        else if("nodes" === kind)
+        {
+            this.caps.nodes = false;
+            this.renderNetwork();
         }
         else
         {
@@ -2356,6 +2707,8 @@ class McuPanel
             button.disabled = (!this.isConnected);
         }
         this.renderMode();
+        this.renderErrors();
+        this.renderNetwork();
     }
 
     renderMode()
@@ -2380,10 +2733,11 @@ class McuPanel
         const mcuText = (undefined === this.info.mcu) ? "\u2013" : (MCU_ENUM_NAMES[this.info.mcu] || ("Typ " + this.info.mcu));
         const addressText = (undefined === this.info.address) ? "\u2013" : (("0" === this.info.address) ? "0 (Netz aus)" : this.info.address);
         const sourceText = ("VIRTUAL" === this.cardSource) ? "virtuell (Simulation)" : (("REAL" === this.cardSource) ? "echt" : "\u2013");
+        this.addressValue.textContent = addressText;
+        this.mcuValue.textContent = mcuText;
         const rows = [
-            ["MCU", mcuText],
-            ["Adresse", addressText],
             ["Betriebsart", this.mode ? MODES[this.mode].label : "\u2013"],
+            ["Startbetriebsart", (this.bootMode && MODES[this.bootMode]) ? MODES[this.bootMode].label : "\u2013"],
             ["Karten", sourceText],
             ["BPLC_HAL", this.info.hal || this.info.halSaved || "\u2013"],
             ["BertaNetPorts", this.info.netPorts || "\u2013"],
@@ -2400,6 +2754,103 @@ class McuPanel
         }
         this.badgeAddr.textContent = (undefined === this.info.address) ? "" : ("Adr " + this.info.address);
         this.badgeMcu.textContent = (undefined === this.info.mcu) ? "" : (MCU_ENUM_NAMES[this.info.mcu] || "");
+    }
+
+    renderErrors()
+    {
+        const count = this.errors ? this.errors.length : 0;
+        this.errorCountBadge.textContent = String(count);
+        this.errorCountBadge.hidden = (0 === count);
+        let hint = "";
+        if(!this.caps.errorList)
+        {
+            hint = "Firmware ohne Fehlerliste (BPLC_HAL vor 2.8.1): Fehler lesen schreibt ins Log.";
+        }
+        else if(this.isConnected)
+        {
+            hint = "Wird alle " + (ERROR_POLL_INTERVAL_MS / 1000) + " s gelesen.";
+        }
+        else
+        {
+            // Getrennt, kein Hinweis
+        }
+        this.errorHint.textContent = hint;
+        const rows = [];
+        if(null === this.errors)
+        {
+            rows.push(el("div", { className: "empty-hint", textContent: this.caps.errorList ? "Noch nicht gelesen." : "Keine Fehlerliste." }));
+        }
+        else if(0 === count)
+        {
+            rows.push(el("div", { className: "empty-hint ok", textContent: "Keine Fehler gesetzt." }));
+        }
+        else
+        {
+            // Neuester Fehler zuerst, unabhaengig von der Reihenfolge der Firmware
+            for(const error of this.errors.slice().sort((first, second) => second.time - first.time))
+            {
+                rows.push(el("div", { className: "error-row" }, [
+                    el("span", { className: "error-code", textContent: String(error.code) }),
+                    el("span", { className: "error-text", textContent: error.text || "\u2013" }),
+                    el("span", { className: "error-meta", textContent: formatUptime(error.time) + " \u00b7 " + error.file + ":" + error.line }),
+                ]));
+            }
+        }
+        this.errorList.replaceChildren(...rows);
+    }
+
+    renderNetwork()
+    {
+        const state = this.net ? NODE_STATES[this.net.state] : null;
+        const rows = [
+            ["Rolle", this.net ? (NET_ROLES[this.net.role] || this.net.role) : "\u2013"],
+            ["Adresse", this.net ? String(this.net.addr) : ((undefined === this.info.address) ? "\u2013" : this.info.address)],
+            ["Zustand", this.net ? (state ? state.label : this.net.state) : "\u2013"],
+        ];
+        this.netInfo.replaceChildren(...rows.flatMap(([key, value]) => [el("dt", { textContent: key }), el("dd", { textContent: value })]));
+
+        let note = "";
+        if(!this.caps.nodes)
+        {
+            note = "Firmware ohne Knotenliste (BPLC_HAL vor 2.8.1, BertaNetPorts vor 2.5.2).";
+        }
+        else if(this.net && ("MASTER" !== this.net.role))
+        {
+            note = "Die Knotenliste kennt nur der Master (Adresse " + MASTER_NODE_ADDRESS + "). Den Master verbinden, um alle Knoten zu sehen.";
+        }
+        else
+        {
+            // Master oder noch keine Antwort
+        }
+        this.netNote.textContent = note;
+        this.netNote.hidden = (!note);
+        this.nodeHint.textContent = (this.caps.nodes && this.isConnected) ? ("Wird alle " + (NODE_POLL_INTERVAL_MS / 1000) + " s gelesen, solange dieser Reiter offen ist.") : "";
+
+        const IS_MASTER = (this.net && ("MASTER" === this.net.role));
+        let content = null;
+        if(!IS_MASTER)
+        {
+            content = el("div", { className: "empty-hint", textContent: "\u2013" });
+        }
+        else if((null === this.nodes) || (0 === this.nodes.length))
+        {
+            content = el("div", { className: "empty-hint", textContent: (null === this.nodes) ? "Noch nicht gelesen." : "Keine Slaves gefunden." });
+        }
+        else
+        {
+            const head = el("tr", {}, ["Adresse", "Zustand", "Polls ohne Antwort"].map(text => el("th", { textContent: text })));
+            const body = this.nodes.map(node =>
+            {
+                const nodeState = NODE_STATES[node.state];
+                return el("tr", {}, [
+                    el("td", { className: "mono", textContent: String(node.addr) }),
+                    el("td", {}, [el("span", { className: "badge " + (nodeState ? nodeState.cls : "unknown"), textContent: nodeState ? nodeState.label : node.state })]),
+                    el("td", { className: "mono", textContent: (null === node.misses) ? "\u2013" : String(node.misses) }),
+                ]);
+            });
+            content = el("table", {}, [el("thead", {}, [head]), el("tbody", {}, body)]);
+        }
+        this.nodeTable.replaceChildren(content);
     }
 
     /** Physische Karten: Eintraege beider ECMs und IO-Daten je Typ und Adresse zusammengefasst */
@@ -2462,10 +2913,10 @@ class McuPanel
             + (card.channels ? [...card.channels.entries()].map(([channel, entry]) => channel + entry.io).join(",") : "")).join(";");
 
         const HINTS = {
-            out: "DIAGNOSE: Ausgänge hier schalten, Eingänge sind live.",
+            out: "HW-DIAGNOSE: Ausgänge hier schalten, Eingänge sind live.",
             in: "SIMULATION: Eingänge hier setzen, Ausgänge zeigen, was die App schaltet.",
         };
-        let hint = HINTS[editMode] || "Anzeige. Zum Schalten DIAGNOSE oder SIMULATION wählen.";
+        let hint = HINTS[editMode] || "Anzeige. Zum Schalten HW-DIAGNOSE oder SIMULATION wählen.";
         const IS_VIRTUAL_DIAGNOSE = (("out" === editMode) && ("VIRTUAL" === this.cardSource));
         this.virtualNote.hidden = (!IS_VIRTUAL_DIAGNOSE);
         if(!this.caps.io)
@@ -2478,7 +2929,10 @@ class McuPanel
         {
             this.ioSignature = signature;
             this.widgets.clear();
-            const nodes = cards.map(card => this.buildCard(card, editMode));
+            const mcuCard = cards.find(card => ("mcu" === cardFamily(card.type)) && card.channels && card.channels.size);
+            this.mcuStatus.hidden = (!mcuCard);
+            this.mcuStatus.replaceChildren(...(mcuCard ? [this.buildMcuRow(mcuCard)] : []));
+            const nodes = cards.filter(card => card !== mcuCard).map(card => this.buildCard(card, editMode));
             if(this.cardNote)
             {
                 nodes.push(el("div", { className: "hint", textContent: this.cardNote }));
@@ -2586,7 +3040,8 @@ class McuPanel
         }
         else
         {
-            lamp = el("span", { className: "led" + ((("int" === indicator.kind)) ? " amber" : "") });
+            // Ohne Farbangabe gruen (INT)
+            lamp = el("span", { className: "led " + (indicator.color || "") });
         }
         box.append(lamp, el("span", { className: "ch-no", textContent: indicator.label }), valueText);
         let lastCount = undefined;
@@ -2600,11 +3055,11 @@ class McuPanel
             {
                 // Helligkeit aus dem PWM-Wert, damit Faden und Blinken sichtbar bleiben
                 lamp.style.opacity = isOn ? String(0.35 + (0.65 * clamp01(value / OUTPUT_ON))) : "1";
-                valueText.textContent = Math.round(clamp01(value / OUTPUT_ON) * 100) + " %";
+                valueText.textContent = "";
             }
             else if("oen" === indicator.kind)
             {
-                valueText.textContent = isOn ? "aktiv" : "aus";
+                valueText.textContent = "";
             }
             else if("int" === indicator.kind)
             {
@@ -2617,11 +3072,13 @@ class McuPanel
                 {
                     flashTimer = setTimeout(() => lamp.classList.remove("on"), INT_FLASH_MS);
                 }
-                valueText.textContent = String(value);
+                valueText.textContent = "";
             }
             else
             {
-                valueText.textContent = isOn ? "an" : "aus";
+                // Buzzer: Ton spielen, solange der Ausgang an ist
+                valueText.textContent = "";
+                this.buzzer.set(isOn && this.chkSound.checked);
             }
         };
         update(entry);
@@ -2715,7 +3172,7 @@ class McuPanel
             const canDim = DIMMABLE_CARDS.has(base);
             const isEditable = ("out" === editMode);
             const toggle = el("button", { className: "switch", disabled: (!isEditable),
-                                          title: isEditable ? "Ausgang schalten" : "Schalten nur in DIAGNOSE" });
+                                          title: isEditable ? "Ausgang schalten" : "Schalten nur in HW-DIAGNOSE" });
             toggle.setAttribute("role", "switch");
             toggle.append(el("span", { className: "knob" }));
             tile.append(el("div", { className: "ch-row" }, [toggle, valueText]));

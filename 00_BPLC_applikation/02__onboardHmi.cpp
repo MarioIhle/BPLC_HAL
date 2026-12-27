@@ -82,10 +82,16 @@ void BPLC::editDeviceMode(const bool ENCODER_BUTTON_PRESSED, const e_MOVEMENT_t 
       }
       else
       {
-         //RUN mit virtuellen Karten ist die Simulation
+         //RUN ist eine Startbetriebsart: aus Simulation oder Hardware-Diagnose heraus mit Neustart
          const bool IS_RUN_SELECTED = (APP_MODE__RUN == this->APP_HMI.temp_ParameterStorage);
-         const bool IS_SIM_RUN      = (IS_RUN_SELECTED && this->APP_APP.operatingMode.isSimulation);
-         this->setDeviceModeInternal(IS_SIM_RUN ? APP_MODE__SIMULATION : (e_APP_MODE_t)this->APP_HMI.temp_ParameterStorage);
+         if(IS_RUN_SELECTED)
+         {
+            this->requestBootMode(APP_MODE__RUN);
+         }
+         else
+         {
+            this->setDeviceModeInternal((e_APP_MODE_t)this->APP_HMI.temp_ParameterStorage);
+         }
          this->APP_HAL.oled.exitParameter();
       }
       //Cursor on "exit"

@@ -19,6 +19,7 @@ typedef enum
     BPLC_PLI_KEY__DISABLE_ERROR_DETECTION,
     BPLC_PLI_KEY__GET_EXTENSION_CARDS,
     BPLC_PLI_KEY__GET_IO_STATES,
+    BPLC_PLI_KEY__GET_ERROR_LIST,
 
     //Applikation
     BPLC_PLI_KEY__DEVICE_MODE_STOP = 0x10,
@@ -34,6 +35,7 @@ typedef enum
     BPLC_PLI_KEY__NETWORK_DEBUG_MODE,
     BPLC_PLI_KEY__NETWORK_RESET_ALL_NODES,
     BPLC_PLI_KEY__NETWORK_OBSERVE_CONNECTION,
+    BPLC_PLI_KEY__NETWORK_GET_NODES,
 
     //Hardware
     BPLC_PLI_KEY__ENABLE_DEBUG_OUTPUT = 0x29,
@@ -65,7 +67,8 @@ void BPLC::tickControlPanel()
 
         //Beep on Event, zyklische Abfragen des Config-Tools ohne Ton
         const bool IS_POLL = ((BPLC_PLI_KEY__GET_IO_STATES == COMMAND.command.key) || (BPLC_PLI_KEY__GET_DEVICE_MODE == COMMAND.command.key)
-                           || (BPLC_PLI_KEY__IO_STREAM == COMMAND.command.key));
+                           || (BPLC_PLI_KEY__IO_STREAM == COMMAND.command.key) || (BPLC_PLI_KEY__GET_ERROR_LIST == COMMAND.command.key)
+                           || (BPLC_PLI_KEY__NETWORK_GET_NODES == COMMAND.command.key));
         if(!IS_POLL)
         {
             this->beep(1, 50);
@@ -115,6 +118,11 @@ void BPLC::tickControlPanel()
                 this->printIoStates();
                 break;
                 
+            case BPLC_PLI_KEY__GET_ERROR_LIST:
+                //Feste Zeilenform fuer das Config-Tool, zyklisch abgefragt
+                this->printErrorList();
+                break;
+
             case BPLC_PLI_KEY__RESET_ALL_ERRORS:               
                 this->systemErrorManager.resetAllErrors(__FILENAME__, __LINE__);                 
                 break;
@@ -205,17 +213,17 @@ void BPLC::tickControlPanel()
                 break;
 
             case BPLC_PLI_KEY__DEVICE_MODE_RUN:
-                //RUN laeuft immer mit echten Karten, aus der Simulation heraus mit Neustart
-                this->requestSimulation(false);
+                //RUN laeuft immer mit echten Karten, Wechsel der Startbetriebsart mit Neustart
+                this->requestBootMode(APP_MODE__RUN);
                 break;            
 
             case BPLC_PLI_KEY__DEVICE_MODE_DIAGNOSE:
-                //Auch aus SAFE_STATE erlaubt, damit defekte Karten gesucht werden koennen
-                this->setDeviceModeInternal(APP_MODE__DIAGNOSE);
+                //Hardware-Diagnose mit echten Karten, auch aus SAFE_STATE, damit defekte Karten gesucht werden koennen
+                this->requestBootMode(APP_MODE__DIAGNOSE);
                 break;
 
             case BPLC_PLI_KEY__DEVICE_MODE_SIMULATION:
-                this->requestSimulation(true);
+                this->requestBootMode(APP_MODE__SIMULATION);
                 break;
 
             case BPLC_PLI_KEY__GET_DEVICE_MODE:
@@ -262,6 +270,11 @@ void BPLC::tickControlPanel()
                 {    
                     this->APP_COM.p_comNode->resetAllNodes();
                 }
+                break;
+
+            case BPLC_PLI_KEY__NETWORK_GET_NODES:
+                //Feste Zeilenform fuer das Config-Tool, Knotenliste nur am Master
+                this->printNetworkNodes();
                 break;
 
             case BPLC_PLI_KEY__NETWORK_OBSERVE_CONNECTION:

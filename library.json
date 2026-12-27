@@ -1,6 +1,6 @@
 {
     "name": "BPLC_HAL",
-    "version": "2.8.0",
+    "version": "2.8.1",
     "description": "BPLC hardware abstraction layer",
     "keywords": [
         "bplc",
@@ -13,7 +13,7 @@
     "dependencies": [
         {
             "name": "BertaNetPorts",
-            "version": "https://github.com/MarioIhle/BertaNetPorts.git#v2.5.0"
+            "version": "https://github.com/MarioIhle/BertaNetPorts.git#v2.5.2"
         }
     ],
     "build": {
