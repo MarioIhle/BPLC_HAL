@@ -148,7 +148,7 @@ footer { color: var(--muted); font-size: .82rem; border-top: 1px solid var(--lin
   <div class="section-head">
     <span class="label">Einstieg</span>
     <h2>So nutzt ein Knoten die BPLC</h2>
-    <p>Ein Knoten bindet die Bibliothek per <code>lib_deps</code> mit festem Commit ein. In <code>setup()</code> ruft er <code>begin()</code> auf, ordnet IO-Objekte den Kartenkanälen und Ports dem Bus zu. In <code>loop()</code> läuft seine Logik nur, solange <code>runUserApp()</code> wahr ist. Die BPLC selbst läuft in eigenen Tasks, ein <code>tick()</code>-Aufruf in <code>loop()</code> ist nicht nötig. Beispiel: <a href="../../BertaSchaltschrank230V/Doku/BertaSchaltschrank230V.html">BertaSchaltschrank230V</a>, <code>src/main.cpp</code> (gekürzt). Die Knotenprojekte pinnen BPLC_HAL noch auf <code>b2fc7b0</code> (2.7.0), die Umstellung auf 2.7.1 folgt.</p>
+    <p>Ein Knoten bindet die Bibliothek per <code>lib_deps</code> mit festem Commit ein. In <code>setup()</code> ruft er <code>begin()</code> auf, ordnet IO-Objekte den Kartenkanälen und Ports dem Bus zu. In <code>loop()</code> läuft seine Logik nur, solange <code>runUserApp()</code> wahr ist. Die BPLC selbst läuft in eigenen Tasks, ein <code>tick()</code>-Aufruf in <code>loop()</code> ist nicht nötig. Beispiel: <a href="../../BertaSchaltschrank230V/Doku/BertaSchaltschrank230V.html">BertaSchaltschrank230V</a>, <code>src/main.cpp</code> (gekürzt). Die Knotenprojekte pinnen BPLC_HAL auf den Tag <code>2v8.3</code>.</p>
   </div>
   <pre>; platformio.ini
 lib_deps =
@@ -440,7 +440,7 @@ void loop()
         <tr><td class="num">24 10 00 25</td><td>Stop</td><td>Zustand STOP</td><td>–</td></tr>
         <tr><td class="num">24 11 00 25</td><td>Run</td><td>Zustand RUN (auch aus dem Safe State)</td><td>–</td></tr>
         <tr class="group"><td colspan="4">Kommunikation</td></tr>
-        <tr><td class="num">24 20 nn 25</td><td>Set device address</td><td><code>nn</code> = Busadresse (01 = Master). Ist noch keine Node angelegt, startet der Bus sofort (Warmstart), sonst kommt „NODE ALREADY DEFINED“. <code>00</code> schaltet den Bus ab und startet neu.</td><td>ja</td></tr>
+        <tr><td class="num">24 20 nn 25</td><td>Set device address</td><td><code>nn</code> = Busadresse (01 = Master). Speichert die Adresse. Ist noch keine Node angelegt, startet der Bus sofort (Warmstart). Läuft schon eine Node, startet die MCU mit der neuen Adresse neu (seit 2.8.4, vorher „NODE ALREADY DEFINED“, erst <code>00</code> nötig). <code>00</code> schaltet den Bus ab und startet neu.</td><td>ja</td></tr>
         <tr><td class="num">24 21 00 25</td><td>Network debug mode</td><td>Debugmodus der eigenen Node</td><td>–</td></tr>
         <tr><td class="num">24 22 00 25</td><td>Reset all nodes</td><td>Busweiter Neustart. Auch die eigene BPLC startet neu.</td><td>–</td></tr>
         <tr><td class="num">24 23 00 25</td><td>Observe network connection</td><td>Busüberwachung umschalten</td><td>ja</td></tr>
