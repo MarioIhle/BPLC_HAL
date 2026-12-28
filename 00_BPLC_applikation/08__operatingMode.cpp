@@ -20,6 +20,8 @@
  *            endet ohne Host nach HOST_LOST_TIMEOUT_MS_5000
  *          - "#DIAG OK <Zeile>" / "#DIAG ERR <Grund> <Zeile>"
  *          - Fehlerliste (Kommando 0x0D): "#ERR <Code> <Zeit_ms> <Datei> <Zeile> <Text>", Abschluss "#ERR END"
+ *          - Tasklaufzeiten (Kommando 0x0E): "#TASK <Name> <Kern|-> <Prio> <Durchlaeufe> <Mittel_us> <Max_us> <StackFrei_Byte>",
+ *            Werte seit der letzten Abfrage, Abschluss "#TASK END"
  */
 //---------------------------------------------------------------------------------------
 // A - oeffentlicher Bereich
@@ -380,4 +382,24 @@ void BPLC::printErrorList()
                      + P_ERROR->file + " " + String(P_ERROR->line) + " " + errorText.getErrorCodeText(P_ERROR->errorCode) + "\r\n");
     }
     Serial.print("#ERR END\r\n");
+}
+
+/**
+ * @brief  Meldet die Zykluszeiten der Tasks seit der letzten Abfrage, Abschluss "#TASK END".
+ */
+void BPLC::printTaskLoad()
+{
+    sTaskMonitorReport_t report;
+    taskMonitor_getReport(&report);
+
+    for(uint8_t taskIndex = 0; taskIndex < report.taskCount; taskIndex++)
+    {
+        const sTaskMonitorTask_t* const P_TASK = &report.arrTasks[taskIndex];
+        const bool   IS_BOUND  = (TASK_MONITOR_CORE_ANY != P_TASK->core);
+        const String CORE_TEXT = IS_BOUND ? String(P_TASK->core) : String("-");
+        Serial.print("#TASK " + String(P_TASK->arrName) + " " + CORE_TEXT + " " + String(P_TASK->priority) + " "
+                     + String(P_TASK->cycleCount) + " " + String(P_TASK->averageCycle_us) + " " + String(P_TASK->maxCycle_us) + " "
+                     + String(P_TASK->stackFree_bytes) + "\r\n");
+    }
+    Serial.print("#TASK END\r\n");
 }

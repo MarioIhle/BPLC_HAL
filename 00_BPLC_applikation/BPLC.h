@@ -137,6 +137,7 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     void            setIoStream         (const bool IS_ENABLED);
     void            printErrorList      ();
     void            printNetworkNodes   ();
+    void            printTaskLoad       ();
     //DeviceSettings
     Preferences     parameterFlash;
     void            setupParameterFlash ();
@@ -162,6 +163,12 @@ class BPLC: BPLC_logPrint, CRC16Calculator
         {
             Timeout to_resetDelay;
         }softReset;
+
+        struct
+        {
+            bool    isWatched;          ///< loop() ist beim Task-Watchdog angemeldet
+            uint8_t monitorSlot;        ///< Platz in der Laufzeitmessung
+        }loopTask;
         
         struct
         {

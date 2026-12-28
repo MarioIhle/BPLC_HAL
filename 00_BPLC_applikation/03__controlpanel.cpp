@@ -20,6 +20,7 @@ typedef enum
     BPLC_PLI_KEY__GET_EXTENSION_CARDS,
     BPLC_PLI_KEY__GET_IO_STATES,
     BPLC_PLI_KEY__GET_ERROR_LIST,
+    BPLC_PLI_KEY__GET_TASK_LOAD,
 
     //Applikation
     BPLC_PLI_KEY__DEVICE_MODE_STOP = 0x10,
@@ -68,7 +69,7 @@ void BPLC::tickControlPanel()
         //Beep on Event, zyklische Abfragen des Config-Tools ohne Ton
         const bool IS_POLL = ((BPLC_PLI_KEY__GET_IO_STATES == COMMAND.command.key) || (BPLC_PLI_KEY__GET_DEVICE_MODE == COMMAND.command.key)
                            || (BPLC_PLI_KEY__IO_STREAM == COMMAND.command.key) || (BPLC_PLI_KEY__GET_ERROR_LIST == COMMAND.command.key)
-                           || (BPLC_PLI_KEY__NETWORK_GET_NODES == COMMAND.command.key));
+                           || (BPLC_PLI_KEY__NETWORK_GET_NODES == COMMAND.command.key) || (BPLC_PLI_KEY__GET_TASK_LOAD == COMMAND.command.key));
         if(!IS_POLL)
         {
             this->beep(1, 50);
@@ -121,6 +122,11 @@ void BPLC::tickControlPanel()
             case BPLC_PLI_KEY__GET_ERROR_LIST:
                 //Feste Zeilenform fuer das Config-Tool, zyklisch abgefragt
                 this->printErrorList();
+                break;
+
+            case BPLC_PLI_KEY__GET_TASK_LOAD:
+                //Feste Zeilenform fuer das Config-Tool, zyklisch abgefragt
+                this->printTaskLoad();
                 break;
 
             case BPLC_PLI_KEY__RESET_ALL_ERRORS:               

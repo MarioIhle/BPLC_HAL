@@ -1,6 +1,6 @@
 {
     "name": "BPLC_HAL",
-    "version": "2.8.2",
+    "version": "2.8.3",
     "description": "BPLC hardware abstraction layer",
     "keywords": [
         "bplc",
@@ -13,7 +13,7 @@
     "dependencies": [
         {
             "name": "BertaNetPorts",
-            "version": "https://github.com/MarioIhle/BertaNetPorts.git#v2.5.2"
+            "version": "https://github.com/MarioIhle/BertaNetPorts.git#v2.5.3"
         }
     ],
     "build": {
@@ -27,6 +27,7 @@
             "+<04_BPLC_logPrint/*.cpp>",
             "+<05_BPLC_extensionCardManager/*.cpp>",
             "+<05_BPLC_extensionCardManager/*.c>",
+            "+<06_BPLC_taskMonitor/*.c>",
             "+<10_BPLC_I2C_Node/*.cpp>",
             "+<11_HAL_MCU11/*.cpp>",
             "+<12_HAL_AIN11/*.cpp>",
@@ -48,6 +49,7 @@
             "-I03_BPLC_ioBaseTypes/types",
             "-I04_BPLC_logPrint",
             "-I05_BPLC_extensionCardManager",
+            "-I06_BPLC_taskMonitor",
             "-I10_BPLC_I2C_Node",
             "-I10_HAL_interface",
             "-I11_HAL_MCU11",

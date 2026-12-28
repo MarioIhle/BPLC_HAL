@@ -12,6 +12,7 @@
                "#MODE <Betriebsart> <REAL|VIRTUAL> [<Startbetriebsart>]" (Startbetriebsart ab BPLC_HAL 2.8.1),
                "#ERR <Code> <Zeit_ms> <Datei> <Zeile> <Text>" / "#ERR END" (Fehlerliste, Key 0x0D),
                "#NET <MASTER|SLAVE|OFF> <Adr> <Zustand>", "#NODE <Adr> <Zustand> <OhneAntwort>" / "#NODE END" (Key 0x24)
+               "#TASK <Name> <Kern|-> <Prio> <Durchlaeufe> <Mittel_us> <Max_us> <StackFrei>" / "#TASK END" (Key 0x0E, ab 2.8.3)
 
     Start: Datei in Chrome oder Edge oeffnen (Firefox kennt kein Web Serial).
     Ein Port kann nur von einem Programm offen sein. Vor dem Flashen die MCU hier trennen.
@@ -967,6 +968,22 @@ label.check
 {
     margin-left: 0;
 }
+
+/* Tasklaufzeiten */
+.node-table td.num-cell, .node-table th.num-cell
+{
+    text-align: right;
+}
+.node-table td.peak-warn
+{
+    color: var(--warn);
+    font-weight: 600;
+}
+.node-table td.peak-err
+{
+    color: var(--err);
+    font-weight: 600;
+}
 .badge.warn
 {
     color: var(--warn);
@@ -1109,6 +1126,12 @@ const POLL_INTERVAL_MS = 700;               // Takt fuer Stream-Steuerung und IO
 const KEEPALIVE_INTERVAL_MS = 2000;         // Bei laufendem Stream: Betriebsart lesen, haelt den Host-Keepalive (5 s)
 const ERROR_POLL_INTERVAL_MS = 2000;        // Fehlerliste lesen, solange verbunden
 const NODE_POLL_INTERVAL_MS = 2000;         // Knotenliste lesen, solange der Reiter Netzwerk offen ist
+const TASK_POLL_INTERVAL_MS = 2000;         // Tasklaufzeiten lesen, solange der Reiter Geraet offen ist
+const TASK_WDT_TIMEOUT_MS = 2000;           // Task-Watchdog der BPLC: so langer Zyklus fuehrt zum Neustart
+const PEAK_WARN_MS = 500;                   // Spitze ab hier orange (ein Viertel des Watchdogs)
+const PEAK_ERR_MS = 1000;                   // Spitze ab hier rot (halber Watchdog)
+const US_PER_MS = 1000;
+const MS_PER_S = 1000;
 const INT_FLASH_MS = 150;
 const REQUEST_TIMEOUT_MS = 3000;
 const HOLD_MS = 1500;                       // Nach einer Eingabe Abfragewerte kurz nicht uebernehmen
@@ -1128,7 +1151,7 @@ const COLUMN_COLORS = ["#1f6feb", "#d9731a", "#11908f", "#b3369b", "#6f8a12", "#
 const KEY = {
     GET_ERRORS: 0x00, RESET_ERRORS: 0x01, GET_SETTINGS: 0x02, RESET_SETTINGS: 0x03, SOFT_RESET: 0x05,
     INVERT_ENCODER: 0x06, BUZZER: 0x07, BEEP_ENCODER: 0x08, RAM: 0x09, DISABLE_ERRORS: 0x0A,
-    GET_CARDS: 0x0B, GET_IO: 0x0C, GET_ERROR_LIST: 0x0D,
+    GET_CARDS: 0x0B, GET_IO: 0x0C, GET_ERROR_LIST: 0x0D, GET_TASK_LOAD: 0x0E,
     STOP: 0x10, RUN: 0x11, DIAGNOSE: 0x12, SIMULATION: 0x13, GET_MODE: 0x15, IO_STREAM: 0x16,
     SET_ADDRESS: 0x20, NET_DEBUG: 0x21, RESET_NODES: 0x22, OBSERVE: 0x23, GET_NODES: 0x24,
     EC_DEBUG: 0x29, DEFINE_MCU: 0x30,
@@ -1455,6 +1478,7 @@ class McuPanel
         this.renderIo();
         this.renderErrors();
         this.renderNetwork();
+        this.renderTasks();
         this.updateState();
     }
 
@@ -1468,7 +1492,7 @@ class McuPanel
         this.mode = null;
         this.cardSource = null;
         this.bootMode = null;           // Startbetriebsart aus "#MODE" (ab 2.8.1), null = unbekannt
-        this.caps = { cards: true, io: true, mode: true, stream: true, errorList: true, nodes: true };
+        this.caps = { cards: true, io: true, mode: true, stream: true, errorList: true, nodes: true, tasks: true };
         this.errors = null;             // [{code, time, file, line, text}] aus "#ERR", null = noch nicht gelesen
         this.errorsPending = null;
         this.errorPollAt = 0;
@@ -1476,6 +1500,11 @@ class McuPanel
         this.nodes = null;              // [{addr, state, misses}] aus "#NODE"
         this.nodesPending = null;
         this.nodePollAt = 0;
+        this.tasks = null;              // [{name, core, prio, rate, avg, max, peak, stack}] aus "#TASK"
+        this.tasksPending = null;
+        this.taskPollAt = 0;
+        this.taskReadAt = 0;            // Zeitpunkt der letzten Antwort, Abstand ergibt die Rate
+        this.taskPeaks = new Map();     // Name -> laengster Zyklus in us seit dem Verbinden
         this.isStreamOn = false;        // MCU meldet Aenderungen selbst ("#IOC")
         this.lastKeepAlive = 0;
         this.pending = null;            // {kind, at}: offene Anfrage, fuer "host command not executable"
@@ -1648,9 +1677,12 @@ class McuPanel
         const btnRam = el("button", { textContent: "RAM lesen", title: "Key 0x09" });
         btnRam.addEventListener("click", () => this.sendCommand(KEY.RAM, 0, "RAM lesen"));
         this.commandButtons.push(btnRefresh, btnRam);
+        this.taskTable = el("div", { className: "node-table" });
+        this.taskHint = el("span", { className: "hint" });
         return el("div", { className: "pane" }, [
             el("div", { className: "row toolbar" }, [btnRefresh, btnRam]),
             el("h4", { className: "section-title", textContent: "Gerät" }), this.infoList,
+            el("h4", { className: "section-title", textContent: "Tasks" }), this.taskHint, this.taskTable,
             el("h4", { className: "section-title", textContent: "Einstellungen" }), toggles,
         ]);
     }
@@ -1740,6 +1772,7 @@ class McuPanel
         // Beim Oeffnen sofort lesen, nicht erst nach dem Abfrageintervall
         this.nodePollAt = 0;
         this.errorPollAt = 0;
+        this.taskPollAt = 0;
     }
 
     // ----- Verbindung -------------------------------------------------------------------
@@ -2168,6 +2201,20 @@ class McuPanel
         }
     }
 
+    requestTasks(isSilent)
+    {
+        this.taskPollAt = Date.now();
+        if(this.caps.tasks)
+        {
+            this.setPending("tasks");
+            this.sendCommand(KEY.GET_TASK_LOAD, 0, "Tasklast lesen", isSilent);
+        }
+        else
+        {
+            // Firmware kennt die Tasklast nicht
+        }
+    }
+
     /** Naechster Schritt der Startabfrage nach einer Antwort oder einem unbekannten Kommando */
     continueChain(finished)
     {
@@ -2224,6 +2271,7 @@ class McuPanel
         this.renderIo();
         this.renderErrors();
         this.renderNetwork();
+        this.renderTasks();
         clearTimeout(this.bootTimer);
         this.bootTimer = setTimeout(() => { this.startupTries = 0; this.startupRequest(); }, BOOT_SETTLE_MS);
     }
@@ -2270,6 +2318,8 @@ class McuPanel
         const IS_ERROR_POLL_DUE = (this.caps.errorList && (ERROR_POLL_INTERVAL_MS <= (Date.now() - this.errorPollAt)));
         const IS_NODE_POLL_DUE = (this.caps.nodes && ("network" === this.cfg.tab)
                                   && (NODE_POLL_INTERVAL_MS <= (Date.now() - this.nodePollAt)));
+        const IS_TASK_POLL_DUE = (this.caps.tasks && ("device" === this.cfg.tab)
+                                  && (TASK_POLL_INTERVAL_MS <= (Date.now() - this.taskPollAt)));
         if(IS_IDLE && IS_ERROR_POLL_DUE)
         {
             this.requestErrors(true);
@@ -2277,6 +2327,10 @@ class McuPanel
         else if(IS_IDLE && IS_NODE_POLL_DUE)
         {
             this.requestNodes(true);
+        }
+        else if(IS_IDLE && IS_TASK_POLL_DUE)
+        {
+            this.requestTasks(true);
         }
         else
         {
@@ -2314,7 +2368,7 @@ class McuPanel
         const trimmed = line.trim();
         this.parseLine(trimmed);
         // "#ERR UNKNOWN LINE ..." ist eine Antwort auf eine falsche Textzeile und bleibt sichtbar
-        const IS_POLL_LINE = /^#(IOC?|MODE|NET|NODE)\b/.test(trimmed) || /^#ERR (\d|END)/.test(trimmed) || /^#DIAG OK\b/.test(trimmed);
+        const IS_POLL_LINE = /^#(IOC?|MODE|NET|NODE|TASK)\b/.test(trimmed) || /^#ERR (\d|END)/.test(trimmed) || /^#DIAG OK\b/.test(trimmed);
         if((!IS_POLL_LINE) || this.chkProto.checked)
         {
             this.displayLine(line);
@@ -2400,6 +2454,34 @@ class McuPanel
                 this.pending = null;
             }
             this.renderNetwork();
+        }
+        else if("#TASK END" === line)
+        {
+            const now = Date.now();
+            const window_s = (0 < this.taskReadAt) ? ((now - this.taskReadAt) / MS_PER_S) : 0;
+            this.taskReadAt = now;
+            this.tasks = (this.tasksPending || []).map(task =>
+            {
+                const peak = Math.max(task.max, this.taskPeaks.get(task.name) || 0);
+                this.taskPeaks.set(task.name, peak);
+                // Erste Antwort: Abschnitt seit Start der Messung unbekannt, Rate erst ab der zweiten
+                return Object.assign(task, { peak, rate: (0 < window_s) ? (task.cycles / window_s) : null });
+            });
+            this.tasksPending = null;
+            if(this.pending && ("tasks" === this.pending.kind))
+            {
+                this.pending = null;
+            }
+            this.renderTasks();
+        }
+        else if((match = /^#TASK (\S+) (\d+|-) (\d+) (\d+) (\d+) (\d+) (\d+)$/.exec(line)))
+        {
+            if(null === this.tasksPending)
+            {
+                this.tasksPending = [];
+            }
+            this.tasksPending.push({ name: match[1], core: match[2], prio: Number(match[3]), cycles: Number(match[4]),
+                                     avg: Number(match[5]), max: Number(match[6]), stack: Number(match[7]) });
         }
         else if((match = /^#DIAG ERR (\S+)/.exec(line)))
         {
@@ -2498,6 +2580,11 @@ class McuPanel
         {
             this.caps.nodes = false;
             this.renderNetwork();
+        }
+        else if("tasks" === kind)
+        {
+            this.caps.tasks = false;
+            this.renderTasks();
         }
         else
         {
@@ -2709,6 +2796,7 @@ class McuPanel
         this.renderMode();
         this.renderErrors();
         this.renderNetwork();
+        this.renderTasks();
     }
 
     renderMode()
@@ -2851,6 +2939,44 @@ class McuPanel
             content = el("table", {}, [el("thead", {}, [head]), el("tbody", {}, body)]);
         }
         this.nodeTable.replaceChildren(content);
+    }
+
+    renderTasks()
+    {
+        this.taskHint.textContent = !this.caps.tasks ? "Firmware ohne Tasklaufzeiten (BPLC_HAL vor 2.8.3)."
+            : (this.isConnected ? ("Zyklus = Abstand zweier Durchläufe, max über die letzten " + (TASK_POLL_INTERVAL_MS / MS_PER_S)
+                                   + " s. Spitze seit dem Verbinden, Watchdog-Neustart bei " + (TASK_WDT_TIMEOUT_MS / MS_PER_S) + " s.") : "");
+
+        let content = null;
+        if(!this.caps.tasks)
+        {
+            content = el("div", { className: "empty-hint", textContent: "\u2013" });
+        }
+        else if((null === this.tasks) || (0 === this.tasks.length))
+        {
+            content = el("div", { className: "empty-hint", textContent: (null === this.tasks) ? "Noch nicht gelesen." : "Keine Tasks gemeldet." });
+        }
+        else
+        {
+            const toMs = value => (value / US_PER_MS).toFixed(2);
+            const head = el("tr", {}, [["Task", ""], ["Kern", ""], ["Prio", ""], ["Rate Hz", "num-cell"], ["Zyklus Ø ms", "num-cell"],
+                                       ["Zyklus max ms", "num-cell"], ["Spitze ms", "num-cell"], ["Stack frei", "num-cell"]]
+                .map(([text, cls]) => el("th", { className: cls, textContent: text })));
+            const peakClass = peak_us => ((PEAK_ERR_MS * US_PER_MS) <= peak_us) ? " peak-err" : (((PEAK_WARN_MS * US_PER_MS) <= peak_us) ? " peak-warn" : "");
+            const sorted = this.tasks.slice().sort((left, right) => (left.core + left.name).localeCompare(right.core + right.name));
+            const body = sorted.map(task => el("tr", {}, [
+                el("td", { className: "mono", textContent: task.name }),
+                el("td", { className: "mono", textContent: task.core }),
+                el("td", { className: "mono", textContent: String(task.prio) }),
+                el("td", { className: "mono num-cell", textContent: (null === task.rate) ? "\u2013" : String(Math.round(task.rate)) }),
+                el("td", { className: "mono num-cell", textContent: (0 === task.cycles) ? "\u2013" : toMs(task.avg) }),
+                el("td", { className: "mono num-cell", textContent: toMs(task.max) }),
+                el("td", { className: "mono num-cell" + peakClass(task.peak), textContent: toMs(task.peak) }),
+                el("td", { className: "mono num-cell", textContent: task.stack + " B" }),
+            ]));
+            content = el("table", {}, [el("thead", {}, [head]), el("tbody", {}, body)]);
+        }
+        this.taskTable.replaceChildren(content);
     }
 
     /** Physische Karten: Eintraege beider ECMs und IO-Daten je Typ und Adresse zusammengefasst */

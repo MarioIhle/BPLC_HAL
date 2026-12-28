@@ -7,7 +7,8 @@ void BPLC::setupHardware()
    this->ecmForSlowSpeed = new BPLC_extensionCardManager();
    this->ecmForSlowSpeed->setSuperiorErrorHandlerForModule(&this->systemErrorManager);
    this->ecmForSlowSpeed->setSimulation(this->APP_APP.operatingMode.isSimulation);
-   this->ecmForSlowSpeed->begin(5, "ECM_GENERAL_TASK");   
+   //Kern 1: auf Kern 0 verdraengte das langsame ECM das DIN11-ECM, Lesepausen bis 1,1 ms verschluckten Pulse
+   this->ecmForSlowSpeed->begin(5, "ECM_GENERAL_TASK", ECM_CORE_GENERAL_1);   
    if(this->APP_APP.settings.device.extensionCards.debugOutputEnabled)
    {    
       this->ecmForSlowSpeed->enableECDebugOutput();
@@ -118,7 +119,7 @@ void BPLC::setupHighSpeedEcm()
       this->ecmForHighSpeed = new BPLC_extensionCardManager();
       this->ecmForHighSpeed->setSuperiorErrorHandlerForModule(&this->systemErrorManager);
       this->ecmForHighSpeed->setSimulation(this->APP_APP.operatingMode.isSimulation);
-      this->ecmForHighSpeed->begin(0, "ECM_DIN11_TASK");
+      this->ecmForHighSpeed->begin(0, "ECM_DIN11_TASK", ECM_CORE_DIN_0);
       if(this->APP_APP.settings.device.extensionCards.debugOutputEnabled)
       {
          this->ecmForHighSpeed->enableECDebugOutput();

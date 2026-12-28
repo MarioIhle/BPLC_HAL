@@ -3,6 +3,7 @@
 //Einlesen der DIN-Karten nach Interrupt
 #define DIN_READ_WINDOW_MS_30       30  //Lesen bis so lange nach dem letzten Interrupt, Entpreller braucht mehrere Durchlaeufe
 #define DIN_SAFETY_READ_MS_100      100 //Lesefenster auch ohne Interrupt, korrigiert verlorene INT-Ereignisse
+#define IDLE_YIELD_INTERVAL_MS_100  100 //ECM ohne Pause gibt so oft eine Tick-Periode an den Idle-Task ab
 
 //Für Log Prints
 String getEcName(e_EC_TYPE_t EC_TYPE)
@@ -117,8 +118,6 @@ typedef struct
 
 void ecmTask(void* taskParameter)
 {
-    disableCore0WDT();
-    esp_task_wdt_init(1, true);                
     esp_task_wdt_add(NULL);   
 
     s_ECM_TASK_PARAMETER_t*     p_taskParameter = (s_ECM_TASK_PARAMETER_t *) taskParameter;
@@ -128,17 +127,29 @@ void ecmTask(void* taskParameter)
     }
     BPLC_extensionCardManager*  p_ecm       = p_taskParameter->p_ecm;
     const uint8_t               TASK_DELAY  = p_taskParameter->taskDelay;
+    const uint8_t               MONITOR_SLOT = taskMonitor_registerCurrentTask(pcTaskGetName(NULL));
     delete p_taskParameter;
 
+    //Task ohne Pause: gibt regelmaessig eine Tick-Periode ab, damit der Idle-Watchdog von Kern 0 laufen kann
+    Timeout to_idleYield(IDLE_YIELD_INTERVAL_MS_100, true);
 
     while(true)
     {
         esp_task_wdt_reset();
+        taskMonitor_markCycle(MONITOR_SLOT);
 
         if(p_ecm != nullptr)
         {            
             p_ecm->tick();
-            delay(TASK_DELAY);
+            const bool IS_YIELD_DUE = ((0 == TASK_DELAY) && to_idleYield.checkAndReset());
+            if(IS_YIELD_DUE)
+            {
+                vTaskDelay(1);
+            }
+            else
+            {
+                delay(TASK_DELAY);
+            }
         }
         else
         {
@@ -172,14 +183,20 @@ BPLC_extensionCardManager::~BPLC_extensionCardManager()
         delete p_cardToDelete;
     }
 }
-void BPLC_extensionCardManager::begin(const uint8_t TASK_DELAY_TIME, const char* TASK_NAME)
-{    
+/**
+ * @brief Legt den Task des ECM an.
+ * @param TASK_DELAY_TIME Pause je Durchlauf in ms, 0 = ohne Pause (DIN11)
+ * @param TASK_NAME       Name des Tasks
+ * @param TASK_CORE       Kern des Tasks, ECM_CORE_DIN_0 oder ECM_CORE_GENERAL_1
+ */
+void BPLC_extensionCardManager::begin(const uint8_t TASK_DELAY_TIME, const char* TASK_NAME, const BaseType_t TASK_CORE)
+{
     s_ECM_TASK_PARAMETER_t* p_taskParameter = new s_ECM_TASK_PARAMETER_t;
     p_taskParameter->p_ecm     = this;
     p_taskParameter->taskDelay = TASK_DELAY_TIME;
-    this->ECM_NAME          = String(TASK_NAME); 
+    this->ECM_NAME          = String(TASK_NAME);
 
-    if(xTaskCreatePinnedToCore(ecmTask, TASK_NAME, 4096, p_taskParameter, 1, NULL, 0) != pdPASS)
+    if(xTaskCreatePinnedToCore(ecmTask, TASK_NAME, 4096, p_taskParameter, 1, NULL, TASK_CORE) != pdPASS)
     {
         delete p_taskParameter;
         this->printLog("FAILED TO CREATE ECM TASK", __FILENAME__, __LINE__);

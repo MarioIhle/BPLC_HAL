@@ -262,21 +262,21 @@ void loop()
       <h3>Tasks</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Task</th><th>Core</th><th>Takt</th><th>WDT</th><th>Erzeugt</th></tr></thead>
+          <thead><tr><th>Task</th><th>Core</th><th>Prio</th><th>Takt</th><th>WDT</th><th>Erzeugt</th></tr></thead>
           <tbody>
-            <tr><td><code>loopTask</code></td><td class="num">1</td><td>Arduino</td><td>–</td><td>Arduino-Kern, für <code>loop()</code></td></tr>
-            <tr><td><code>bplcTask</code></td><td class="num">1</td><td>5 ms</td><td>2 s</td><td><code>begin()</code></td></tr>
-            <tr><td><code>ECM_GENERAL_TASK</code></td><td class="num">0</td><td>5 ms</td><td>1 s</td><td><code>begin()</code> → <code>setupHardware()</code></td></tr>
-            <tr><td><code>ECM_DIN11_TASK</code></td><td class="num">0</td><td>0 ms</td><td>1 s</td><td>bei Zuordnung des ersten Zählers, Drehzahlsensors oder Positionsencoders</td></tr>
-            <tr><td><code>comTask</code></td><td class="num">1</td><td>ohne Pause</td><td>2 s</td><td><code>setupNetwork()</code>, nur bei Device Address ≠ 0</td></tr>
+            <tr><td><code>loopTask</code></td><td class="num">1</td><td class="num">1</td><td>Arduino</td><td>2 s</td><td>Arduino-Kern, für <code>loop()</code>, Watchdog ab dem ersten <code>runUserApp()</code></td></tr>
+            <tr><td><code>bplcTask</code></td><td class="num">1</td><td class="num">1</td><td>5 ms</td><td>2 s</td><td><code>begin()</code></td></tr>
+            <tr><td><code>ECM_GENERAL_TASK</code></td><td class="num">1</td><td class="num">1</td><td>5 ms</td><td>2 s</td><td><code>begin()</code> → <code>setupHardware()</code></td></tr>
+            <tr><td><code>ECM_DIN11_TASK</code></td><td class="num">0</td><td class="num">1</td><td>0 ms, alle 100 ms 1 Tick Pause</td><td>2 s</td><td>bei Zuordnung des ersten Zählers, Drehzahlsensors oder Positionsencoders</td></tr>
+            <tr><td><code>comTask</code></td><td class="num">1</td><td class="num">1, beim Senden 2</td><td>1 Tick</td><td>2 s</td><td><code>setupNetwork()</code>, nur bei Device Address ≠ 0</td></tr>
           </tbody>
         </table>
       </div>
     </div>
   </div>
   <div class="safety"><b>Safe State</b><p>Jeder Fehler im Systemspeicher führt im nächsten BPLC-Takt in den Safe State. Die BPLC nimmt OEN zurück. Die IO-Objekte behalten zwar ihre Werte, aber OEN schaltet die Ausgänge der Erweiterungskarten hardwareseitig ab (bestätigt). Die Applikation läuft nicht mehr, weil <code>runUserApp()</code> falsch ist. Aus dem Safe State kommt man nur über Fehler zurücksetzen und danach RUN (OLED-Menü oder Controlpanel <code>0x01</code>, dann <code>0x11</code>).</p></div>
-  <div class="safety"><b>Watchdog</b><p>Der Task-Watchdog läuft mit Panic, ein hängender Task löst also einen Reset aus. Der Idle-Watchdog von Core 0 wird im ECM-Task abgeschaltet. Ein Soft-Reset (Controlpanel, Adresswechsel, „Reset all nodes“ vom Bus) läuft so: LD1 und Buzzer 20× 50 ms, nach 1,5 s folgt <code>abort()</code>.</p></div>
-  <div class="note"><b>Offen:</b> Die Timeout-Zeit des Task-Watchdogs gilt für den ganzen ESP32. Die Tasks setzen sie mit <code>esp_task_wdt_init()</code> nacheinander auf 2 s und 1 s. Welcher Wert am Ende gilt, hängt von der Startreihenfolge ab.</div>
+  <div class="safety"><b>Watchdog</b><p>Der Task-Watchdog läuft mit 2 s und Panic, <code>begin()</code> setzt ihn einmal. Jeder Task in der Tabelle ist einzeln angemeldet, ein hängender Task löst also einen Reset aus. Der Idle-Watchdog von Core 0 bleibt an, das DIN11-ECM gibt dafür alle 100 ms eine Tick-Periode ab. Der Idle-Watchdog von Core 1 wird nicht verwendet, weil dort Tasks ohne Pause laufen (BertaNet wartet aktiv). Ein Soft-Reset (Controlpanel, Adresswechsel, „Reset all nodes“ vom Bus) läuft so: LD1 und Buzzer 20× 50 ms, nach 1,5 s folgt <code>abort()</code>.</p></div>
+  <div class="note"><b>Kernaufteilung:</b> Core 0 gehört dem DIN11-ECM allein. Teilte es sich den Kern mit dem langsamen ECM, entstanden Lesepausen bis 1,1 ms; bei 1600 Hz gingen 12,5 % der Pulse verloren, auf getrennten Kernen 0,05 %. Gemessen am AGG (MCU11revC, DIN11, REL11, Zähler an DIN11 Kanal 1, je 10 s): praktisch verlustfrei bis 1600 Hz, 3200 Hz ca. 1 %.</div>
 </section>
 
 <section id="hardware">

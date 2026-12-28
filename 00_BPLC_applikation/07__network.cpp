@@ -4,15 +4,18 @@ void comTask(void* taskParameter)
 {
     nodeInterface* p_networkNode = (nodeInterface*) taskParameter;
 
-    esp_task_wdt_init(2, true);                
     esp_task_wdt_add(NULL);    
+    const uint8_t MONITOR_SLOT = taskMonitor_registerCurrentTask("comTask");
 
     while(true)
     {
         if(p_networkNode != nullptr)
         {
             esp_task_wdt_reset();  
+            taskMonitor_markCycle(MONITOR_SLOT);
             p_networkNode->tick();
+            //Eine Tick-Periode abgeben: bplcTask und loop() kommen sonst nur per Zeitscheibe dran
+            vTaskDelay(1);
         }
         else
         {

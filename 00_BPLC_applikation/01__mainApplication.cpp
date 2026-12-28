@@ -1,15 +1,18 @@
 #include "BPLC.h"
 
+#define TASK_WDT_TIMEOUT_S_2        2       ///< Gemeinsamer Task-Watchdog aller BPLC-Tasks und der loop()
+
 void bplcTask(void* taskParameter)
 {  
-   esp_task_wdt_init(2, true);                
    esp_task_wdt_add(NULL);      
+   const uint8_t MONITOR_SLOT = taskMonitor_registerCurrentTask("bplcTask");
 
    BPLC* P_APP = (BPLC*)taskParameter;             
 
   while(1)
   {
       esp_task_wdt_reset();
+      taskMonitor_markCycle(MONITOR_SLOT);
 
       if(P_APP != nullptr) 
       {
@@ -32,6 +35,8 @@ BPLC::BPLC()
 }
 void BPLC::begin()
 {   
+   //Einmal fuer alle Tasks: jeder Task meldet sich nur noch an
+   esp_task_wdt_init(TASK_WDT_TIMEOUT_S_2, true);
    Serial.begin(115200);
    this->printLog("SETUP BPLC SYSTEM", __FILENAME__, __LINE__);
    this->setDeviceMode(APP_MODE__INIT);
@@ -99,8 +104,26 @@ void BPLC::setupApplication()
    this->APP_APP.softReset.to_resetDelay.setInterval(1500, false);
    this->APP_APP.setup.to_setupDelay.setInterval(500, true);
 }
+/**
+ * @brief  Aus loop() aufzurufen: Freigabe der Projektlogik. Ueberwacht zugleich die loop() mit dem Task-Watchdog.
+ *         Kein Idle-Watchdog auf Kern 1: der Master wartet in BertaNetPorts aktiv auf Antworten, der Idle-Task
+ *         kaeme dort nicht sicher alle 2 s dran. Jeder Task auf Kern 1 wird stattdessen einzeln ueberwacht.
+ * @return TRUE in RUN und SIMULATION.
+ */
 bool BPLC::runUserApp()
 {     
+   //Erst beim ersten Aufruf: setup() darf laenger als der Watchdog dauern
+   if(!this->APP_APP.loopTask.isWatched)
+   {
+      this->APP_APP.loopTask.isWatched   = true;
+      this->APP_APP.loopTask.monitorSlot = taskMonitor_registerCurrentTask("loop");
+      enableLoopWDT();
+   }
+   else
+   {
+      //Schon eingerichtet
+   }
+   taskMonitor_markCycle(this->APP_APP.loopTask.monitorSlot);
    return ((APP_MODE__RUN == this->APP_APP.deviceMode) || (APP_MODE__SIMULATION == this->APP_APP.deviceMode));
 }
 void BPLC::tick()

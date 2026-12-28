@@ -14,11 +14,14 @@
 #include "HAL_NANO11.h"
 #include "HAL_VIRTUAL.h"
 #include "diagnoseLogic.h"
+#include "taskMonitor.h"
 
 #ifndef ARDUINO_AVR_NANO
 #include <esp_task_wdt.h>
 #endif
 #define EC_IO_CHANNEL_MAX_8     8u      ///< Groesste Kanalzahl einer Karte (MCU11, DIN11, DO11, PPO11)
+#define ECM_CORE_DIN_0          0       ///< Kern des schnellen DIN11-ECM, allein auf Kern 0 fuer gleichmaessiges Einlesen
+#define ECM_CORE_GENERAL_1      1       ///< Kern des langsamen ECM, neben bplcTask/comTask/loop
 
 typedef enum
 {
@@ -75,7 +78,7 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
     public:
                         BPLC_extensionCardManager           ();
                         ~BPLC_extensionCardManager          ();
-    void                begin                               (const uint8_t TASK_DELAY_TIME, const char* TASK_NAME);
+    void                begin                               (const uint8_t TASK_DELAY_TIME, const char* TASK_NAME, const BaseType_t TASK_CORE);
     void                tick                                ();    
     void                mapObjectToExtensionCard            (IO_Interface* P_IO_OBJECT, const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR, const e_EC_CHANNEL_t CHANNEL);
     bool                addNewExtensionCard                 (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR);
