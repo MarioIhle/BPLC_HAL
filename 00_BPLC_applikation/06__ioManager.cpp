@@ -40,8 +40,7 @@ void BPLC::setupHardware()
          this->ecmForSlowSpeed->mapObjectToExtensionCard(&this->APP_HAL.LD2_COMMUNICATION_STATE,     MCU_TYPE, EC_ADDR_1, (e_EC_CHANNEL_t)MCU_CHANNEL__LD2); 
          this->ecmForSlowSpeed->mapObjectToExtensionCard(&this->APP_HAL.LD3_ERROR_OUT,               MCU_TYPE, EC_ADDR_1, (e_EC_CHANNEL_t)MCU_CHANNEL__LD3);  
          //OnboardDisplay initialisieren
-         this->APP_HAL.oled.begin();     
-         this->APP_APP.settings.device.extensionCards.oledAvailable = (this->APP_HAL.oled.getError() == BPLC_ERROR__NO_ERROR);
+         this->APP_APP.settings.device.extensionCards.oledAvailable = oledDisplay_begin();
       }
    }
    else
@@ -91,14 +90,9 @@ void BPLC::mapIoObjectToExtensionCardChannel(IO_Interface* P_IO_OBJECT, const e_
       {
          this->ecmForHighSpeed->mapObjectToExtensionCard(P_IO_OBJECT, CARD, ADDR, CHANNEL);
       }
-      else if(EC__NANO11revA == CARD)
-      {
-         //Schnelle Eingaenge liegen auf DIN11 oder NANO11, Fehlercode der verwendeten Karte setzen
-         this->systemErrorManager.setError(NANO11_ERROR__I2C_CONNECTION_FAILED, __FILENAME__, __LINE__);
-      }
       else
       {
-         this->systemErrorManager.setError(DIN11_ERROR__I2C_CONNECTION_FAILED, __FILENAME__, __LINE__);
+         //Den Fehler hat die Karte beim Anlegen selbst gemeldet
       }
    }
    else

@@ -1,133 +1,61 @@
+/**
+ * @file    OLED_DISPLAY.h
+ * @brief   Onboard-OLED der MCU11 (SSD1306, 128 x 64, I2C 0x3C) mit eigenem Task.
+ *
+ *          Der Aufrufer uebergibt nur den Bildinhalt und wartet nie auf den I2C. Der Task zeichnet und sendet
+ *          geaenderte 8x8-Kacheln einzeln: je Transfer hoechstens 10 Byte (ca. 0,25 ms bei 400 kHz), nach jeder
+ *          Kachel eine Tick-Periode Pause. So bleiben I2C und Kern 1 fuer Erweiterungskarten und RS485 frei.
+ */
 #ifndef OLED_DISPLAY_h
 #define OLED_DISPLAY_h
-//---------------------------------------------------
-/**
- * @file OnBoardPavis_h.h
- * @author MIE
- * @brief 
- * Steuerbar mithilfe des Encoders und Oled Display
- * Fehlerausgabe
- * Onboard IOs setztbar/lesbar
- * 
- * @version 3.0
- * @date 2022-12-19 * 
- */
-//---------------------------------------------------
 
+//---------------------------------------------------------------------------------------
+// A - oeffentlicher Bereich
+//---------------------------------------------------------------------------------------
 #include "Arduino.h"
 
-//Lib includes
-#include "BPLC_ioBaseTypes.h"
-#include "BPLC_errorCodes.h"
+#define OLED_LINE_CHARS_21          21      ///< Zeichen je Zeile
+#define OLED_ROW_COUNT_4            4       ///< Zeilen unter der Kopfzeile
+#define OLED_TITLE_LENGTH_14        14      ///< Inklusive Endezeichen
+#define OLED_INFO_LENGTH_10         10      ///< Inklusive Endezeichen
+#define OLED_HEADLINE_LENGTH_11     11      ///< Inklusive Endezeichen, doppelte Schriftgroesse
+#define OLED_ROW_LEFT_LENGTH_22     22      ///< Inklusive Endezeichen
+#define OLED_ROW_RIGHT_LENGTH_14    14      ///< Inklusive Endezeichen
+#define OLED_ROW_NONE               0xFF    ///< Keine Zeile hervorgehoben
 
-#include "SpecialFunctions.h"
-#include <Wire.h>
-#include "Adafruit_GFX.h"
-#include "Adafruit_SSD1306.h"
-#include "I2C_check.h"
-
-//#define DEBUG_OLED_DISPLAY
-
-
-//---------------------------------------------------
-//DISPLAY PARAMETER
-#define SCREEN_WIDTH    128
-#define SCREEN_HEIGHT   64
-#define OLED_RESET      4
-//---------------------------------------------------
-//MENÜS
-typedef enum
-{        
-    menu_mainMenu,
-    menu_deviceMode,
-    menu_errorCodes,
-    menu_dipSwitch,
-    menu_settings,
-
-    menu_screenSaver,
-
-    menu_count,
-}e_oledMenu_t;
-
+/** Eine Zeile, der rechte Text hat Vorrang und kuerzt bei Bedarf den linken */
 typedef struct
 {
-  e_oledMenu_t      activeMenu;
-  e_oledMenu_t      previousActiveMenu;
+    char arrLeft[OLED_ROW_LEFT_LENGTH_22];
+    char arrRight[OLED_ROW_RIGHT_LENGTH_14];
+} sOledRow_t;
 
-  int               activeText;             
-}s_menu_t;
-
+/** Vollstaendiger Bildinhalt, vor dem Fuellen mit memset loeschen */
 typedef struct
-{     
-    int             cursorPos;    
-}s_display_t;
-//---------------------------------------------------
-//DEVICE SETTINGS
-typedef struct{
-    uint32_t    sleepTime;
-    bool        screenSaverIsEnbaled;
-}s_deviceSettingsParameter_t;
-//---------------------------------------------------
-//SCREENSAVER
-typedef struct{          
-    Timeout         to_sleep;
-}s_screenSaverParameter_t;
-
-
-//---------------------------------------------------
-//MCU11 KLASSE
-//---------------------------------------------------
-class OLED_MCU11: I2C_check
 {
-    public:
-            OLED_MCU11  ();
-    void    begin       ();
-    void    tick        ();
+    char        arrTitle[OLED_TITLE_LENGTH_14];
+    char        arrInfo[OLED_INFO_LENGTH_10];           ///< Rechts in der Kopfzeile
+    char        arrHeadline[OLED_HEADLINE_LENGTH_11];   ///< Grosse Schrift anstelle der Zeilen 0 und 1, leer = aus
+    sOledRow_t  arrRows[OLED_ROW_COUNT_4];
+    uint8_t     selectedRow;                            ///< Hervorgehobene Zeile, 0 bei grosser Schrift, sonst OLED_ROW_NONE
+    bool        isEditing;                              ///< In der hervorgehobenen Zeile nur den Wert markieren
+    uint8_t     firstListRow;                           ///< Oberste sichtbare Zeile einer Liste, fuer den Scrollbalken
+    uint8_t     listRowCount;                           ///< Zeilen der ganzen Liste, Scrollbalken ab mehr als OLED_ROW_COUNT_4
+    uint8_t     pageIndex;                              ///< Aktuelle Seite in der Punktleiste
+    uint8_t     pageCount;                              ///< 0 = keine Punktleiste
+    bool        isDisplayOn;
+} sOledScreen_t;
 
-    //Menüsteuernug
-    void            showNextTextOfThisMenu      ();
-    void            showPrevioursTextOfThisMenu ();
-    void            enterMenu                   ();
-    e_oledMenu_t    getActiveMenu               ();      
-    uint8_t         getActiveMenuTextNum        ();
-    void            setMenu                     (const e_oledMenu_t MENU);
-    bool            readyToExitMenu             ();
-    //Parametereingabe
-    void            enterParameter              ();
-    void            exitParameter               ();
-    bool            parameterEntered            ();
-    void            setParamValueToShow         (const uint8_t VALUE);    
-    e_BPLC_ERROR_t  getError                    ();
+/**
+ * @brief  Sucht das Display, initialisiert es und legt den Display-Task an.
+ * @return TRUE, wenn ein Display gefunden wurde.
+ */
+bool oledDisplay_begin();
 
-    private:
-    Adafruit_SSD1306 oled;
-
-    void        showHeadlineText();       
-    void        showMenuText    (const String TEXT, const bool ROW);
-    uint8_t     getMenuText     (const uint8_t LAST_AVAILABLE_TEXT, const uint8_t ACTIVE_TEXT);
-  
-    void        showScreenSaver      ();
-    void        showMainMenu         ();
-    void        showDeviceMode       ();
-    void        showHardwareErrorCode();
-    void        showSettings         ();
-    void        showDipswitches      ();    
-
-    s_display_t display;
-    s_menu_t    menu;
-    bool        f_refresh;
-
-    int16_t     paramValue;
-    bool        f_parmParameter;
-    Timeout     to_parmeter;
-    bool        f_parameterBlink;
- 
-    String          TEXT_OUTPUT[2];
-
-    s_screenSaverParameter_t    screenSaverParameter;
-    s_deviceSettingsParameter_t deviceSettings;      
-
-    e_BPLC_ERROR_t  errorCode; 
-};
+/**
+ * @brief  Uebergibt den Bildinhalt an den Display-Task, blockiert nicht.
+ * @param  CP_SCREEN  Bildinhalt, wird kopiert.
+ */
+void oledDisplay_show(const sOledScreen_t* const CP_SCREEN);
 
 #endif

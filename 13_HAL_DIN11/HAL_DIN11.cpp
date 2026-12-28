@@ -135,6 +135,7 @@ void HAL_DIN11::tick(const bool READ_INPUTS)
                         tempBuffer.encoderData.stateA  = !PCF.read(this->PIN[CH]);          //pinstates bitweise aus Datenpaket filtern
                         tempBuffer.encoderData.stateB  = !PCF.read(this->PIN[CH + 1]);      //pinstates bitweise aus Datenpaket filtern
                         tempBuffer.encoderData.stateZ  = !PCF.read(this->PIN[CH + 2]);      //pinstates bitweise aus Datenpaket filtern
+                        tempBuffer.encoderData.countDelta = quadratureDecoder_update(&this->arrDecoder[CH], tempBuffer.encoderData.stateA, tempBuffer.encoderData.stateB).countDelta;
                         this->channels.get(CH)->setHalData(&tempBuffer);
                         CH += 2;//Nach break CH++ = CH3, //Sonst wird encoder 3x gelesen...
                     break;

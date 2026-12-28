@@ -118,6 +118,7 @@ void HAL_NANO11::tick(const bool READ_INPUTS)
                             this->bplcNode.sendCommand(&command.data[0], sizeof(command));
                             //Daten abfragen
                             u_HAL_DATA_t dataBuffer;                                 
+                            memset(&dataBuffer, 0, sizeof(dataBuffer));    //ohne Antwort keine zufaelligen Encoderschritte
                             this->bplcNode.getSlaveData(&dataBuffer.data[0], sizeof(dataBuffer));
                             this->channels.get(CH)->setHalData(&dataBuffer);
                             //Serial.println("CH " +String(CH) + "state: "+ String(dataBuffer.digitalIoData.state));

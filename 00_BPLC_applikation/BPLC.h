@@ -40,6 +40,8 @@
 //Hardware
 #include "BPLC_ecManager.h"
 #include "OLED_DISPLAY.h" 
+#include "hmiMenu.h"
+#include "hmiValues.h"
 //Network
 
 #include "BertaNetNode.h"
@@ -105,6 +107,23 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     int16_t getVDip                 (const e_V_DIP_t DIP_NUM);
 
     hmiEncoder*     getEncoder      (){return &this->APP_HAL.ENCODER;}
+    /**
+     * @brief  Zeigt einen Projektwert auf der Seite "Werte" des Onboard-Displays. Zyklisch aufrufen:
+     *         nach 10 s ohne Auffrischung erscheint "---". Blockiert nicht.
+     * @param  SLOT      Platz 0..7, bestimmt die Reihenfolge.
+     * @param  CP_NAME   Name, hoechstens 12 Zeichen.
+     * @param  VALUE     Wert, NAN wird als "---" angezeigt.
+     * @param  DECIMALS  Nachkommastellen, hoechstens 3.
+     * @param  CP_UNIT   Einheit, leer ohne Einheit. Wert und Einheit zusammen hoechstens 12 Zeichen.
+     */
+    void    setHmiValue             (const uint8_t SLOT, const char* const CP_NAME, const float VALUE, const uint8_t DECIMALS, const char* const CP_UNIT);
+    /**
+     * @brief  Zeigt einen Text auf der Seite "Werte", sonst wie setHmiValue().
+     * @param  SLOT     Platz 0..7, bestimmt die Reihenfolge.
+     * @param  CP_NAME  Name, hoechstens 12 Zeichen.
+     * @param  CP_TEXT  Text, hoechstens 12 Zeichen.
+     */
+    void    setHmiText              (const uint8_t SLOT, const char* const CP_NAME, const char* const CP_TEXT);
     //Device Mode
     e_APP_MODE_t    getDeviceMode   (); 
     void            setDeviceMode   (const e_APP_MODE_t MODE);
@@ -214,14 +233,26 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     //APP_HMI
     void setupHMI           ();
     void tickHMI            ();
-    void editDeviceMode     (const bool ENCODER_BUTTON_PRESSED, const e_MOVEMENT_t ENCODER_DIRETION);
-    void hardwareErrorOut   (const bool ENCODER_BUTTON_PRESSED, const e_MOVEMENT_t ENCODER_DIRETION);
-    void displaySettings    (const bool ENCODER_BUTTON_PRESSED, const e_MOVEMENT_t ENCODER_DIRETION);
-    void handle_vDip        (const bool ENCODER_BUTTON_PRESSED, const e_MOVEMENT_t ENCODER_DIRETION);
+    void fillHmiPages       (sHmiMenuInput_t* const cp_input);
+    void handleHmiEvent     (const sHmiMenuOutput_t* const CP_OUTPUT);
+    int32_t getHmiEditValue (const eHmiPage_t PAGE, const uint8_t ROW);
+    void applyHmiEditValue  (const eHmiPage_t PAGE, const uint8_t ROW);
+    void showHmiPage        (const sHmiMenuInput_t* const CP_INPUT);
+    void fillStatusPage     (sOledScreen_t* const cp_screen);
+    void fillValuesPage     (sOledScreen_t* const cp_screen, const int16_t FIRST_ENTRY);
+    void fillNetworkPage    (sOledScreen_t* const cp_screen, const int16_t FIRST_ENTRY);
+    void fillErrorsPage     (sOledScreen_t* const cp_screen, const int16_t FIRST_ENTRY);
+    void fillSystemPage     (sOledScreen_t* const cp_screen);
+    void fillEditPage       (sOledScreen_t* const cp_screen, const eHmiPage_t PAGE, const int16_t FIRST_ENTRY, const uint8_t ENTRY_COUNT);
+    bool isSlaveKnown       (const uint8_t ADDRESS);
+    uint8_t getKnownSlaveCount();
 
     struct
-    {        
-        int16_t     temp_ParameterStorage;         
+    {
+        sHmiMenu_t  menu;
+        int32_t     editValue;          ///< Wert in Bearbeitung, gilt erst nach dem Bestaetigen
+        uint8_t     lastErrorCount;     ///< Ein Anstieg weckt das Display
+        Timeout     to_refresh;
     }APP_HMI;    
      
     BPLC_moduleErrorHandler systemErrorManager;
@@ -250,8 +281,6 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     struct 
     {
         //Hal objecte zu allen möglichen Erweiterungskarten     
-        OLED_MCU11      oled;     
-        
         hmiEncoder      ENCODER; 
         output          BUZZER;
         output          LD1_DEVICE_STATE;

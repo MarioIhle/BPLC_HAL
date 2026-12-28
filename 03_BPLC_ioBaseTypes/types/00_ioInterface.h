@@ -45,6 +45,7 @@ typedef union
         bool stateA;
         bool stateB;
         bool stateZ;
+        int16_t countDelta;     ///< Zaehlschritte seit der letzten Uebergabe (Vierfachauswertung), nur fuer den Bedienencoder
     }encoderData;
     
     uint8_t data[12];

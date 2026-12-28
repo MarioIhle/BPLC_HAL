@@ -265,13 +265,22 @@ void BPLC_extensionCardManager::mapObjectToExtensionCard(IO_Interface* P_IO_OBJE
 
 //Übergreifend für alle ECM instanzen: zaehlt die ISR der MCU11, jedes ECM vergleicht mit seinem letzten Stand
 static volatile uint32_t intEventCount = 0;
+//Karten, deren Initialisierung fehlgeschlagen ist, gemeinsam fuer alle ECM: sonst legt jeder weitere Kanal die Karte
+//erneut an und derselbe Fehler fuellt die Fehlerliste
+static bool this_arrIsInitFailed[EC__TYPE_COUNT][EC_ADDR_NOT_DEFINED] = {};
 //EC Karten Handling
 bool BPLC_extensionCardManager::addNewExtensionCard(const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR)
 {
     bool        newEcAdded          = false;   
     const bool  EC_NOT_CREATED_YET  = (this->getExtensionCard(CARD, ADDR) == nullptr);
+    const bool  IS_CARD_IN_RANGE    = ((EC__TYPE_COUNT > CARD) && (EC_ADDR_NOT_DEFINED > ADDR));
+    const bool  HAS_INIT_FAILED     = (IS_CARD_IN_RANGE && this_arrIsInitFailed[CARD][ADDR]);
     
-    if(EC_NOT_CREATED_YET)
+    if(HAS_INIT_FAILED)
+    {
+        this->printLog(getEcName(CARD) + "(" + String(ADDR + 1) + ") NOT AVAILABLE, INIT FAILED BEFORE", __FILENAME__, __LINE__);
+    }
+    else if(EC_NOT_CREATED_YET)
     {
         halInterface* p_newHalInterface;
 
@@ -352,7 +361,16 @@ bool BPLC_extensionCardManager::addNewExtensionCard(const e_EC_TYPE_t CARD, cons
             newEcAdded = true;
 
             this->printLog(getEcName(CARD) + "(" + String(ADDR + 1) + ") ADDED TO " + (this->ECM_NAME), __FILENAME__, __LINE__);
-        }       
+        }
+        else if(IS_CARD_IN_RANGE)
+        {
+            //Die Karte hat ihren Fehler selbst gemeldet, neuer Versuch erst nach einem Neustart
+            this_arrIsInitFailed[CARD][ADDR] = true;
+        }
+        else
+        {
+            //Ungueltige Adresse, die Karte hat den Fehler gemeldet
+        }
     }
     else
     {

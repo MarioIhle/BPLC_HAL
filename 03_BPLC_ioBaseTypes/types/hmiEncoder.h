@@ -5,18 +5,17 @@
 #include "00_ioInterface.h"
 #include "digitalInput.h"
 
-#define ENCODER_CHANNEL_A 0
-#define ENCODER_CHANNEL_B 1
+#define HMI_ENCODER_COUNTS_PER_DETENT_4     4       ///< Zaehlschritte je Rastung (Vierfachauswertung)
+#define HMI_ENCODER_BUTTON_DEBOUNCE_MS_8    8       ///< Ab 10 ms wuerde digitalInput im Konstruktor loggen, bevor Serial laeuft
+#define HMI_ENCODER_MAX_PENDING_DETENTS_100 100     ///< Begrenzung gepufferter Rastungen
 
-typedef enum
-{
-    HMI_ENCODER_CYCLE__IDLE,
-    HMI_ENCODER_CYCLE__FIRST_EDGE,
-    HMI_ENCODER_CYCLE__ACTIVE_STATE,
-    HMI_ENCODER_CYCLE__SECOND_EDGE,
-
-}e_HMI_ENCODER_CYCLE_t;
-
+/**
+ * @brief Bedienencoder mit Rastungen und Taster.
+ * Die Quadratur wird von der HAL ausgewertet, hier werden die gelieferten Zaehlschritte zu Rastungen
+ * zusammengefasst. Eine Rastung zaehlt erst nach vollen HMI_ENCODER_COUNTS_PER_DETENT_4 Schritten in
+ * dieselbe Richtung; Pendeln um eine Rastposition erzeugt daher keine Ausgabe (Hysterese).
+ * Rastungen zwischen zwei Abfragen werden gepuffert und einzeln ausgegeben.
+ */
 class hmiEncoder:public IO_Interface
 {
 	public:
@@ -24,162 +23,101 @@ class hmiEncoder:public IO_Interface
     {
         this->f_invertedDirection   = false;
         this->f_encoderLogicLevel   = false;
-        this->ioType                = IO_TYPE__HMI_ENCODER; 
-        this->inputChannels[ENCODER_CHANNEL_A].setDebounceTime(10,10);
-        this->inputChannels[ENCODER_CHANNEL_B].setDebounceTime(10,10);
-        this->pushButton.setDebounceTime(10,10);
-        this->channelState[ENCODER_CHANNEL_A] = HMI_ENCODER_CYCLE__IDLE;
-        this->channelState[ENCODER_CHANNEL_B] = HMI_ENCODER_CYCLE__IDLE;
+        this->ioType                = IO_TYPE__HMI_ENCODER;
+        this->countAccumulator      = 0;
+        this->producedDetents       = 0;
+        this->consumedDetents       = 0;
+        this->pushButton.setDebounceTime(HMI_ENCODER_BUTTON_DEBOUNCE_MS_8, HMI_ENCODER_BUTTON_DEBOUNCE_MS_8);
     }
+    /**
+     * @brief Bleibt fuer Abwaertskompatibilitaet erhalten.
+     * Die Rastungen werden aus der Quadratur bestimmt und sind damit unabhaengig vom Ruhepegel.
+     */
     void                setLogicLevel           (const bool ENCODER_IS_HIGH_ACTIVE){this->f_encoderLogicLevel = ENCODER_IS_HIGH_ACTIVE;}
     void                invertTurningDirection  (){this->f_invertedDirection = !this->f_invertedDirection;}
-    e_MOVEMENT_t        getTurningDirection     (){e_MOVEMENT_t DIRECTION = this->direction; this->direction = MOVEMENT__IDLE; return DIRECTION;}
+    /**
+     * @brief Liefert eine gepufferte Rastung und entfernt sie aus dem Puffer.
+     * @return MOVEMENT__RIGHT, MOVEMENT__LEFT oder MOVEMENT__IDLE, wenn keine Rastung ansteht
+     */
+    e_MOVEMENT_t        getTurningDirection     ()
+    {
+        e_MOVEMENT_t direction = MOVEMENT__IDLE;
+
+        //Rastungen werden vom ECM Task erzeugt und hier verbraucht, getrennte Zaehler vermeiden eine Sperre
+        const int16_t PENDING_DETENTS   = (int16_t)(this->producedDetents - this->consumedDetents);
+        const bool    IS_FORWARD        = (0 < PENDING_DETENTS);
+        const bool    IS_BACKWARD       = (0 > PENDING_DETENTS);
+        if(IS_FORWARD)
+        {
+            this->consumedDetents++;
+        }
+        else if(IS_BACKWARD)
+        {
+            this->consumedDetents--;
+        }
+        else
+        {
+            //Keine Rastung gepuffert
+        }
+        if(IS_FORWARD || IS_BACKWARD)
+        {
+            //Vorwaerts (A eilt B voraus) entspricht dem bisherigen MOVEMENT__RIGHT
+            const bool IS_RIGHT = (IS_FORWARD != this->f_invertedDirection);
+            direction = (IS_RIGHT ? MOVEMENT__RIGHT : MOVEMENT__LEFT);
+        }
+        else
+        {
+            //Keine Rastung, MOVEMENT__IDLE
+        }
+
+        return direction;
+    }
     bool                buttonPressed           (){return this->pushButton.fallingEdge();}
     bool                buttonReleased          (){return this->pushButton.risingEdge();}
+    bool                isButtonDown            (){return this->pushButton.islow();}
     //Hal handling
     bool            newDataAvailable        (){return false;}
     void            setHalData              (u_HAL_DATA_t* P_DATA)
-    {              
-        if(P_DATA != nullptr)
+    {
+        if(nullptr != P_DATA)
         {
-            u_HAL_DATA_t EXTRACTED_HAL_DATA__A;
-            EXTRACTED_HAL_DATA__A.digitalIoData.state = P_DATA->encoderData.stateA;
-            u_HAL_DATA_t EXTRACTED_HAL_DATA__B ;
-            EXTRACTED_HAL_DATA__B.digitalIoData.state = P_DATA->encoderData.stateB;
-            u_HAL_DATA_t EXTRACTED_HAL_DATA__Z;
-            EXTRACTED_HAL_DATA__Z.digitalIoData.state = P_DATA->encoderData.stateZ;
+            u_HAL_DATA_t buttonData;
+            memset(&buttonData, 0, sizeof(u_HAL_DATA_t));
+            buttonData.digitalIoData.state = P_DATA->encoderData.stateZ;
+            this->pushButton.setHalData(&buttonData);
 
-            this->inputChannels[ENCODER_CHANNEL_A].setHalData(&EXTRACTED_HAL_DATA__A);   
-            this->inputChannels[ENCODER_CHANNEL_B].setHalData(&EXTRACTED_HAL_DATA__B);   
-            this->pushButton.setHalData(&EXTRACTED_HAL_DATA__Z);  
+            this->countAccumulator += P_DATA->encoderData.countDelta;
 
-            const bool ENCODER_IS_HIGH_ACTIVE = this->f_encoderLogicLevel;
-            
-            for(uint8_t i = 0; i<2; i++)
-            {
-                switch (this->channelState[i])
-                {
-                    default:
-                    case HMI_ENCODER_CYCLE__IDLE:
-                        if(ENCODER_IS_HIGH_ACTIVE)
-                        {
-                            if(this->inputChannels[i].risingEdge())
-                            {
-                                this->channelState[i] = HMI_ENCODER_CYCLE__FIRST_EDGE;
-                            }
-                        }
-                        else
-                        {
-                            if(this->inputChannels[i].fallingEdge())
-                            {
-                                this->channelState[i] = HMI_ENCODER_CYCLE__FIRST_EDGE;
-                            }
-                        }                    
-                    break;
+            //Division rundet Richtung 0, der Rest behaelt sein Vorzeichen; Pendeln unter einer Rastung erzeugt so keine Ausgabe
+            const int32_t NEW_DETENTS   = (this->countAccumulator / HMI_ENCODER_COUNTS_PER_DETENT_4);
+            this->countAccumulator     -= (NEW_DETENTS * HMI_ENCODER_COUNTS_PER_DETENT_4);
 
-                    case  HMI_ENCODER_CYCLE__FIRST_EDGE:
-                    if(ENCODER_IS_HIGH_ACTIVE)
-                        {
-                            if(this->inputChannels[i].ishigh())
-                            {
-                                this->channelState[i] = HMI_ENCODER_CYCLE__ACTIVE_STATE;
-                            }
-                        }
-                        else
-                        {
-                            if(this->inputChannels[i].islow())
-                            {
-                                this->channelState[i] = HMI_ENCODER_CYCLE__ACTIVE_STATE;
-                            }
-                        }
-                    break;
-
-                    case HMI_ENCODER_CYCLE__ACTIVE_STATE:
-                        if(ENCODER_IS_HIGH_ACTIVE)
-                        {
-                            if(this->inputChannels[i].fallingEdge())
-                            {
-                                this->channelState[i] = HMI_ENCODER_CYCLE__SECOND_EDGE;
-                            }
-                        }
-                        else
-                        {
-                            if(this->inputChannels[i].risingEdge())
-                            {
-                                this->channelState[i] = HMI_ENCODER_CYCLE__SECOND_EDGE;
-                            }
-                        }
-                    break;
-                    
-                    //Auswertung abgeschlossen beide Channel zurück setzen
-                    case HMI_ENCODER_CYCLE__SECOND_EDGE:                    
-                        this->channelState[0] = HMI_ENCODER_CYCLE__IDLE;
-                        this->channelState[1] = HMI_ENCODER_CYCLE__IDLE;
-                    break;
-                }            
-            }                
-
-            //Richutngsauswertung sobald eine der beiden Spuren einen Zyklus abgeschlossen hat
-            if(this->channelState[0] == HMI_ENCODER_CYCLE__SECOND_EDGE)
-            {
-                if(this->f_invertedDirection)
-                {
-                    this->direction = MOVEMENT__LEFT;
-                }
-                else
-                {
-                    this->direction = MOVEMENT__RIGHT;
-                } 
-            }
-            else if(this->channelState[1] == HMI_ENCODER_CYCLE__SECOND_EDGE)
-            {   
-                if(this->f_invertedDirection)
-                {
-                    this->direction = MOVEMENT__RIGHT;
-                }
-                else
-                {
-                    this->direction = MOVEMENT__LEFT;
-                } 
-            }
-            else
-            {
-                this->direction = MOVEMENT__IDLE;
-            }       
-
-            /*
-            //Debug output
-                Serial.print("ENCODER_DIRECTION: ");
-
-                if(this->direction = MOVEMENT__LEFT)
-                {                 
-                    Serial.println("LEFT");
-                }
-                if(this->direction = MOVEMENT__RIGHT)
-                {                 
-                    Serial.println("RIGHT");
-                }     
-            */
-        }    
+            //Nicht abgeholte Rastungen begrenzen, damit das Menue nach langer Pause nicht nachlaeuft
+            const int16_t PENDING_DETENTS   = (int16_t)(this->producedDetents - this->consumedDetents);
+            const int16_t LIMITED_PENDING   = (int16_t)constrain(PENDING_DETENTS + NEW_DETENTS, -HMI_ENCODER_MAX_PENDING_DETENTS_100, HMI_ENCODER_MAX_PENDING_DETENTS_100);
+            this->producedDetents           = (int16_t)(this->producedDetents + (LIMITED_PENDING - PENDING_DETENTS));
+        }
+        else
+        {
+            //Keine Daten uebergeben
+        }
     }
     u_HAL_DATA_t 	getHalData			    ()
-	{	
+	{
 		u_HAL_DATA_t DATA;
         memset(&DATA, 0, sizeof(u_HAL_DATA_t));
-		
-		return DATA; 
+
+		return DATA;
 	}
 
 
-    private: 
+    private:
     bool                f_invertedDirection;
     bool                f_encoderLogicLevel;
-    //Inputs
-    digitalInput        inputChannels[2];
     digitalInput        pushButton;
-    //richtungsauswertung 
-    e_HMI_ENCODER_CYCLE_t channelState[2];
-    e_MOVEMENT_t        direction;
+    int32_t             countAccumulator;   ///< Zaehlschritte seit der letzten vollen Rastung, nur ECM Task
+    volatile int16_t    producedDetents;    ///< Erzeugte Rastungen (vorwaerts positiv), schreibt nur der ECM Task
+    volatile int16_t    consumedDetents;    ///< Abgeholte Rastungen, schreibt nur die Applikation
 };
 
 #endif

@@ -344,6 +344,7 @@ void HAL_VIRTUAL::tickEncoder(const uint8_t CHANNEL_INDEX, IO_Interface* const P
     data.encoderData.stateA = (0.0f != virtualEcLogic_getInput(this->card, ADDRESS, CHANNEL_A, false));
     data.encoderData.stateB = (0.0f != virtualEcLogic_getInput(this->card, ADDRESS, (uint8_t)(CHANNEL_A + ENCODER_OFFSET_B_1), false));
     data.encoderData.stateZ = (0.0f != virtualEcLogic_getInput(this->card, ADDRESS, (uint8_t)(CHANNEL_A + ENCODER_OFFSET_Z_2), false));
+    data.encoderData.countDelta = quadratureDecoder_update(&this->arrDecoder[CHANNEL_INDEX], data.encoderData.stateA, data.encoderData.stateB).countDelta;
     P_IO_OBJECT->setHalData(&data);
 }
 

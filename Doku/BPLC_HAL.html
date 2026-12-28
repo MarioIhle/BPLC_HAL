@@ -135,7 +135,7 @@ footer { color: var(--muted); font-size: .82rem; border-top: 1px solid var(--lin
   <h1>BPLC_HAL</h1>
   <p>Gemeinsame Bibliothek aller BertaNet-Knoten. Sie bringt den Applikationsrahmen <code>BPLC</code> mit Zustandsmaschine, Safe State, Watchdog, Onboard-Display und seriellem Controlpanel mit. Dazu kommen die Hardware-Abstraktion für die ESP32-Steuerung MCU11 und ihre I²C-Erweiterungskarten. Ein Knotenprojekt legt nur IO-Objekte und Ports an, ordnet sie Kartenkanälen und dem Bus zu und schreibt seine Logik in <code>loop()</code>.</p>
   <div class="specs">
-    <div class="spec"><span class="label">Version</span><b>2.7.1</b></div>
+    <div class="spec"><span class="label">Version</span><b>2.9.0</b></div>
     <div class="spec"><span class="label">Plattform</span><b>ESP32 · MCU11 revA/B/C</b></div>
     <div class="spec"><span class="label">Framework</span><b>Arduino · espressif32</b></div>
     <div class="spec"><span class="label">Abhängigkeiten</span><b>BertaNetPorts 7de95d0 · Standartlibs</b></div>
@@ -198,6 +198,7 @@ void loop()
         <tr><td><code>getDeviceMode()</code> / <code>setDeviceMode()</code></td><td>Zustand lesen/setzen. Aus dem Safe State heraus kann die Applikation den Zustand nicht ändern.</td></tr>
         <tr><td><code>beep(anzahl, ms)</code></td><td>Buzzer, nur wenn er in den Einstellungen freigegeben ist</td></tr>
         <tr><td><code>getVDip(vDIP_n)</code> / <code>setVDip()</code></td><td>8 virtuelle DIP-Schalter (int16), am OLED einstellbar, nur im RAM</td></tr>
+        <tr><td><code>setHmiValue(platz, name, wert, stellen, einheit)</code> / <code>setHmiText(platz, name, text)</code></td><td>Projektwert auf der OLED-Seite WERTE, Platz 0–7, Name und Text je höchstens 12 Zeichen. Zyklisch aufrufen, z. B. jede Sekunde.</td></tr>
         <tr><td><code>getEncoder()</code></td><td>Zeiger auf den Onboard-Encoder der MCU11</td></tr>
         <tr><td><code>resetDeviceParameter()</code></td><td>Flash löschen und neu starten</td></tr>
       </tbody>
@@ -210,7 +211,7 @@ void loop()
   <div class="section-head">
     <span class="label">Aufbau</span>
     <h2>Schichten</h2>
-    <p>Die Ordner sind nach Schichten nummeriert. 00–05 sind der Applikationsrahmen und gemeinsame Dienste, 10 die Schnittstelle zu den Karten, 11–19 je eine HAL pro Karte. <code>include/</code> enthält nur Weiterleitungs-Header für die öffentlichen Dateien.</p>
+    <p>Die Ordner sind nach Schichten nummeriert. 00–07 sind der Applikationsrahmen und gemeinsame Dienste, 10 die Schnittstelle zu den Karten, 11–19 je eine HAL pro Karte. <code>include/</code> enthält nur Weiterleitungs-Header für die öffentlichen Dateien.</p>
   </div>
   <div class="table-wrap">
     <table>
@@ -223,11 +224,12 @@ void loop()
         <tr><td><code>03_BPLC_ioBaseTypes</code></td><td>IO-Objekte der Applikation (<code>types/*.h</code>), Kanaltabelle der Karten</td><td><code>IO_Interface</code>, <code>u_HAL_DATA_t</code>, <code>BPLC_channelMap</code></td></tr>
         <tr><td><code>04_BPLC_logPrint</code></td><td>Einheitliche Logausgaben auf Serial (Log, Fehler gesetzt/zurückgesetzt, Reset-Grund, RAM)</td><td><code>BPLC_logPrint</code></td></tr>
         <tr><td><code>05_BPLC_extensionCardManager</code></td><td>Liste der Karten, eigener Task, Interrupt-gesteuertes Lesen der Eingangskarten</td><td><code>BPLC_extensionCardManager</code>, <code>e_EC_TYPE_t</code></td></tr>
+        <tr><td><code>07_BPLC_hmi</code></td><td>Menülogik und Projektwerte des Onboard-HMI, ohne Hardwarezugriff</td><td><code>sHmiMenu_t</code>, <code>sHmiValueRow_t</code></td></tr>
         <tr class="group"><td colspan="3">Kartenschnittstelle</td></tr>
         <tr><td><code>10_HAL_interface</code></td><td>Gemeinsame Schnittstelle aller Karten-HALs</td><td><code>halInterface</code>, <code>e_EC_ADDR_t</code>, <code>e_EC_CHANNEL_t</code>, <code>e_EC_COMMAND_t</code></td></tr>
         <tr><td><code>10_BPLC_I2C_Node</code></td><td>Eigenes I²C-Rahmenprotokoll für Karten mit eigenem Prozessor (MOT11, NANO11), max. 32 Byte je Rahmen</td><td><code>I2C_BPLC_Master</code>, <code>I2C_BPLC_Slave</code></td></tr>
         <tr class="group"><td colspan="3">Karten-HALs</td></tr>
-        <tr><td><code>11_HAL_MCU11</code></td><td>Steuerung selbst: Encoder, LEDs, Buzzer, OEN, INT; OLED-Menü</td><td><code>HAL_MCU11_revA</code>, <code>HAL_MCU11_revB</code>, <code>OLED_MCU11</code></td></tr>
+        <tr><td><code>11_HAL_MCU11</code></td><td>Steuerung selbst: Encoder, LEDs, Buzzer, OEN, INT; Display-Task mit Kachelvergleich (<code>OLED_DISPLAY</code>, <code>oledTiles</code>), Encoder über PCNT</td><td><code>HAL_MCU11_revA</code>, <code>HAL_MCU11_revB</code>, <code>sOledScreen_t</code></td></tr>
         <tr><td><code>12_HAL_AIN11</code> … <code>19_HAL_NANO11</code></td><td>Je eine HAL für AIN11, DIN11, DO11, REL11, MOT11, TMP11, PPO11, NANO11 (dort zusätzlich <code>LIB_NANO11</code> für den Atmega auf der Karte)</td><td><code>HAL_xxx11</code></td></tr>
         <tr class="group"><td colspan="3">Build</td></tr>
         <tr><td><code>scripts/generate_build_metadata.py</code></td><td>Erzeugt beim Bauen <code>build_metadata.h</code> mit Version und Commits</td><td>–</td></tr>
@@ -269,6 +271,7 @@ void loop()
             <tr><td><code>ECM_GENERAL_TASK</code></td><td class="num">1</td><td class="num">1</td><td>5 ms</td><td>2 s</td><td><code>begin()</code> → <code>setupHardware()</code></td></tr>
             <tr><td><code>ECM_DIN11_TASK</code></td><td class="num">0</td><td class="num">1</td><td>0 ms, alle 100 ms 1 Tick Pause</td><td>2 s</td><td>bei Zuordnung des ersten Zählers, Drehzahlsensors oder Positionsencoders</td></tr>
             <tr><td><code>comTask</code></td><td class="num">1</td><td class="num">1, beim Senden 2</td><td>1 Tick</td><td>2 s</td><td><code>setupNetwork()</code>, nur bei Device Address ≠ 0</td></tr>
+            <tr><td><code>oledTask</code></td><td class="num">1</td><td class="num">1, im I²C-Transfer 3</td><td>20 ms, beim Senden 1 Tick</td><td>2 s</td><td><code>setupHardware()</code>, nur mit gefundenem Display</td></tr>
           </tbody>
         </table>
       </div>
@@ -379,20 +382,23 @@ void loop()
   <div class="section-head">
     <span class="label">Bedienung</span>
     <h2>Onboard-HMI: OLED, Encoder, LEDs</h2>
-    <p>Das OLED (SSD1306, 128 × 64, I²C 0x3C) wird beim Hardware-Setup gesucht. Fehlt es, arbeitet die BPLC ohne Display weiter. Bedient wird es mit dem Encoder der MCU11: drehen blättert, drücken wählt. Nach 60 s ohne Eingabe schaltet sich der Bildschirmschoner ein. Jedes Loslassen des Tasters piept. Beim Drehen piept es nur, wenn „Beep on encoder input“ eingeschaltet ist.</p>
+    <p>Das OLED (SSD1306, 128 × 64, I²C 0x3C) wird beim Hardware-Setup gesucht. Fehlt es, arbeitet die BPLC ohne Display weiter. Bedient wird es mit dem Encoder der MCU11: Drehen blättert, kurz drücken öffnet, ändert oder bestätigt, lang drücken (600 ms) verwirft beim Bearbeiten die Änderung. Sonst hält es das Display einmalig 5 min an, das Display meldet dann <code>5 min an</code>. Geöffnete Listen beginnen mit <code>&lt; Zurueck</code>, lange Listen scrollen zeilenweise mit Balken rechts. Nach 60 s ohne Eingabe geht das Display aus, ein neuer Fehler schaltet es wieder ein. Die erste Eingabe danach weckt nur. Jeder Tastendruck piept, beim Drehen nur mit „Ton beim Drehen“.</p>
+    <p>Der <code>oledTask</code> sendet nur geänderte 8 × 8-Kacheln mit 400 kHz, höchstens 10 Byte je Transfer, nach jeder Kachel 1 Tick Pause. Eingaben erscheinen sofort, laufende Werte aktualisiert das Display einmal pro Sekunde. Während eines Transfers hat der Task Priorität 3, damit er die I²C-Sperre nicht verdrängt festhält. <code>bplcTask</code> und <code>loop()</code> warten nie auf das Display. Den Encoder zählt der Pulse Counter des ESP32 (Einheit 7), Rastungen werden gepuffert.</p>
   </div>
   <div class="two-col">
     <div>
-      <h3>Menüs</h3>
+      <h3>Seiten</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Menü</th><th>Einträge</th><th>Wirkung</th></tr></thead>
+          <thead><tr><th>Seite</th><th>Inhalt</th><th>Wirkung</th></tr></thead>
           <tbody>
-            <tr><td><code>MODE</code></td><td>Hauptmenü</td><td>zeigt den Zustand (init, stop, running, safestate)</td></tr>
-            <tr><td><code>EDIT MODE</code></td><td>EDIT MODE, EXIT</td><td>Zustand wählen: STOP, RUN, SAFE_STATE. Wird intern gesetzt, geht also auch aus dem Safe State heraus.</td></tr>
-            <tr><td><code>BPLC ERROR</code></td><td>BPLC ERROR, EXIT</td><td>zeigt den neuesten Fehlercode, Drücken setzt alle Fehler zurück</td></tr>
-            <tr><td><code>vDIP</code></td><td>DIP1 … DIP8, EXIT</td><td>virtuelle DIP-Schalter ändern (nur RAM)</td></tr>
-            <tr><td><code>SETUP</code></td><td>BUZZER, MOT11_1 TEACHIN, EXIT</td><td>BUZZER schaltet um, wird aber nicht gespeichert. TEACHIN ist auskommentiert.</td></tr>
+            <tr><td><code>STATUS</code></td><td>Betriebsart, Adresse, Netz, Fehlerzahl</td><td>Drücken ändert die Betriebsart: Zurück, STOP, RUN, SAFE STATE. Geht auch aus dem Safe State heraus.</td></tr>
+            <tr><td><code>WERTE</code></td><td>bis zu 8 Projektwerte, 4 gleichzeitig sichtbar</td><td>nur sichtbar, wenn das Projekt Werte setzt (<code>setHmiValue()</code>, <code>setHmiText()</code>). Nach 10 s ohne Auffrischung steht dort <code>---</code>.</td></tr>
+            <tr><td><code>NETZWERK</code></td><td>Rolle, Adresse, Status</td><td>am Master zusätzlich alle bekannten Slaves mit Zustand und verpassten Polls, oben rechts verbunden/bekannt</td></tr>
+            <tr><td><code>FEHLER</code></td><td>Code, Modul, Alter und Klartext</td><td>Drücken öffnet die Liste, Drücken auf einem Fehler setzt alle Fehler zurück</td></tr>
+            <tr><td><code>SYSTEM</code></td><td>Version, Laufzeit, freier RAM</td><td>nur Anzeige</td></tr>
+            <tr><td><code>vDIP</code></td><td>DIP 1 … DIP 8</td><td>virtuelle DIP-Schalter ändern (nur RAM)</td></tr>
+            <tr><td><code>EINSTELLUNG</code></td><td>Adresse, Buzzer, Ton beim Drehen, Drehrichtung</td><td>wird beim Bestätigen im Flash gespeichert. Eine neue Busadresse (0 = aus, 1 = Master, 2 … 253 = Slave) startet das Gerät neu.</td></tr>
           </tbody>
         </table>
       </div>
@@ -460,7 +466,7 @@ void loop()
         <tr><td><code>mcuCard</code></td><td>MCU11revA/B/C</td><td>Controlpanel <code>0x30</code></td></tr>
         <tr><td><code>bplcHalVersion</code></td><td>zuletzt gestartete BPLC_HAL-Version; bei Wechsel Log „NEW BPLC_HAL VERSION DETECTED!“</td><td>automatisch in <code>begin()</code></td></tr>
         <tr><td><code>f_useBuzzer</code>, <code>f_beepOnEncoderInput</code>, <code>f_encoderInverted</code></td><td>Bedienung</td><td>Controlpanel <code>0x06</code>–<code>0x08</code></td></tr>
-        <tr><td><code>deviceAddress</code></td><td>Busadresse, 0 = kein Bus</td><td>Controlpanel <code>0x20</code></td></tr>
+        <tr><td><code>deviceAddress</code></td><td>Busadresse, 0 = kein Bus</td><td>Controlpanel <code>0x20</code>, Seite <code>EINSTELLUNG</code></td></tr>
         <tr><td><code>observeNetworkConnection</code></td><td>Busüberwachung</td><td>Controlpanel <code>0x23</code>, oder im RAM per <code>observeNetwork()</code></td></tr>
         <tr><td><code>oledAvailable</code>, <code>debugOutputEnabled</code></td><td>Display gefunden (bei jedem Start neu ermittelt), Karten-Debug</td><td>automatisch, Controlpanel <code>0x29</code></td></tr>
       </tbody>
@@ -490,7 +496,7 @@ void loop()
   <div class="section-head">
     <span class="label">Fehlererkennung</span>
     <h2>Fehlerspeicher und Fehlercodes</h2>
-    <p>Jede Karten-HAL und jeder Kartenmanager hat einen eigenen Fehlerspeicher (<code>BPLC_moduleErrorHandler</code>, 10 Plätze). Neue Fehler reicht er an den Systemspeicher der BPLC weiter. Ist dort ein Fehler eingetragen, geht die BPLC in den Safe State. Derselbe Code von derselben Quelle wird nur einmal gespeichert. Der Code im Display, im LD3-Blinkmuster und im Log ist die Nummer aus <code>BPLC_errorCodes.h</code>.</p>
+    <p>Jede Karten-HAL und jeder Kartenmanager hat einen eigenen Fehlerspeicher (<code>BPLC_moduleErrorHandler</code>, 10 Plätze). Neue Fehler reicht er an den Systemspeicher der BPLC weiter. Ist dort ein Fehler eingetragen, geht die BPLC in den Safe State. Derselbe Code von derselben Quelle wird nur einmal gespeichert. Eine Karte, die beim Start fehlt, meldet ihren Fehler einmal; gesucht wird sie erst nach einem Neustart wieder. Der Code im Display, im LD3-Blinkmuster und im Log ist die Nummer aus <code>BPLC_errorCodes.h</code>.</p>
   </div>
   <div class="two-col">
     <div>
@@ -505,9 +511,9 @@ void loop()
     <div>
       <h3>Zurücksetzen</h3>
       <ul>
-        <li>OLED: Menü BPLC ERROR, Taster drücken</li>
+        <li>OLED: Seite FEHLER, zweimal drücken</li>
         <li>Controlpanel <code>24 01 00 25</code></li>
-        <li>Danach bleibt der Zustand Safe State, bis RUN gewählt wird (OLED EDIT MODE oder <code>24 11 00 25</code>)</li>
+        <li>Danach bleibt der Zustand Safe State, bis RUN gewählt wird (OLED-Seite STATUS oder <code>24 11 00 25</code>)</li>
         <li>Fehlererkennung ganz abschalten: <code>24 0A 00 25</code>. Gilt nur für den Systemspeicher und nur bis zum Neustart.</li>
       </ul>
     </div>
@@ -520,7 +526,7 @@ void loop()
         <tr><td class="num">0</td><td><code>BPLC_ERROR__NO_ERROR</code></td><td>kein Fehler</td></tr>
         <tr><td class="num">1</td><td><code>BPLC_ERROR__NO_MCU_DEFINED</code></td><td>Kein MCU-Typ im Flash. Inbetriebnahme: Befehl <code>0x30</code></td></tr>
         <tr><td class="num">2</td><td><code>BPLC_ERROR__BPLC_BEGIN_CALL_MISSING</code></td><td><code>begin()</code> nicht vollständig durchlaufen</td></tr>
-        <tr><td class="num">3</td><td><code>BPLC_ERROR__OLED_COMMUNICATION_FAILED</code></td><td>Nur im OLED-Objekt gespeichert, geht nicht in den Fehlerspeicher; Folge: Display wird nicht benutzt</td></tr>
+        <tr><td class="num">3</td><td><code>BPLC_ERROR__OLED_COMMUNICATION_FAILED</code></td><td>Wird seit 2.9.0 nicht mehr gesetzt; ohne Display arbeitet die BPLC weiter</td></tr>
         <tr><td class="num">4</td><td><code>BPLC_ERROR__RUNNTIME</code></td><td>Setzen ist auskommentiert (Laufzeitüberwachung zählt nur)</td></tr>
         <tr><td class="num">5</td><td><code>BPLC_ERROR__COMMUNICATION_FAILED</code></td><td>60 s keine Busverbindung, nur mit <code>observeNetwork()</code></td></tr>
         <tr><td class="num">6</td><td><code>BPLC_ERROR__NETWORK_ADDRESS_NOT_DEFINED</code></td><td><code>mapPortToNetwork()</code> ohne gesetzte Device Address</td></tr>
@@ -654,7 +660,6 @@ void loop()
   <ul>
     <li>Laufzeitüberwachung (<code>BPLC_ERROR__RUNNTIME</code>) ist auskommentiert</li>
     <li>Controlpanel-Keys <code>ADD_EC_…</code> (0x31–0x3A) sind ohne Funktion. FUSE11/FUSE12 haben keine HAL.</li>
-    <li>OLED SETUP: „MOT11_1 TEACHIN“ ist auskommentiert. Der BUZZER-Eintrag wird nicht gespeichert.</li>
     <li>MOT11: Gerätestatus und Fehler der Karte werden gelesen, aber nicht ausgewertet</li>
     <li>Nur ein schnelles Objekt (Zähler, Drehzahl, Positionsencoder) pro Knoten möglich</li>
     <li>TMP11: PTC ist ohne Umrechnung</li>
@@ -665,7 +670,7 @@ void loop()
 </section>
 
 <footer>
-  <span>Stand 16.11.2026 · Commit <code>591eebe</code> · BPLC_HAL 2.7.1</span>
+  <span>Stand 28.12.2026 · BPLC_HAL 2.9.0</span>
   <span>Quellen: <code>library.json</code>, <code>Doku/tasks.txt</code>, <code>00_BPLC_applikation/*</code>, <code>01_BPLC_errorManager/*</code>, <code>02_BPLC_controlInterface/*</code> (inkl. <code>SystemControl.ptp</code>), <code>03_BPLC_ioBaseTypes/*</code> und <code>types/*.h</code>, <code>04_BPLC_logPrint/*</code>, <code>05_BPLC_extensionCardManager/*</code>, <code>10_BPLC_I2C_Node/*</code>, <code>10_HAL_interface/HAL_interface.h</code>, <code>11_HAL_MCU11/*</code> bis <code>19_HAL_NANO11/*</code>, <code>scripts/generate_build_metadata.py</code>, <code>git log</code>; Beispiel aus <code>BertaSchaltschrank230V/src/main.cpp</code> und <code>platformio.ini</code></span>
 </footer>
 </div>

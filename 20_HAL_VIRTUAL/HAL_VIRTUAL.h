@@ -20,6 +20,7 @@
 // A - oeffentlicher Bereich
 //---------------------------------------------------------------------------------------
 #include "HAL_interface.h"
+#include "quadratureDecoder.h"
 #include "virtualEcLogic.h"
 
 /** Kartentyp der virtuellen Karte, entspricht der Reihenfolge in eVirtualEcCard_t */
@@ -70,6 +71,7 @@ class HAL_VIRTUAL: public halInterface, private BPLC_moduleErrorHandler, private
     {
         uint32_t    lastTick_us[VIRTUAL_EC_CHANNEL_COUNT_8];
     }pulses;
+    sQuadratureDecoder_t arrDecoder[VIRTUAL_EC_CHANNEL_COUNT_8] = {};   ///< Encoder, Index = Kanal der Spur A
     /** Verkettung aller virtuellen Karten fuer DUMP */
     HAL_VIRTUAL*        p_nextCard;
     static HAL_VIRTUAL* p_firstCard;

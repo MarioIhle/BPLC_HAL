@@ -29,6 +29,15 @@ bool HAL_MCU11_revA::init(const e_EC_ADDR_t ADDR)
     pinMode(this->PIN.ENCODER_A, INPUT);
     pinMode(this->PIN.ENCODER_B, INPUT);
     pinMode(this->PIN.ENCODER_BUTTON, INPUT);
+    //A/B zaehlt der PCNT in Hardware, so geht zwischen zwei Abfragen keine Rastung verloren
+    if(!mcu11PcntEncoder_begin(this->PIN.ENCODER_A, this->PIN.ENCODER_B))
+    {
+        this->printLog("ONBOARD ENCODER PCNT INIT FAILED", __FILENAME__, __LINE__);
+    }
+    else
+    {
+        //PCNT bereit
+    }
     //p_ld1-3
     pinMode(this->PIN.LD1, OUTPUT);
     pinMode(this->PIN.LD2, OUTPUT);
@@ -123,6 +132,7 @@ void HAL_MCU11_revA::tick(const bool READ_INPUTS)
         encoderInput.encoderData.stateA    = digitalRead(this->PIN.ENCODER_A);
         encoderInput.encoderData.stateB    = digitalRead(this->PIN.ENCODER_B);
         encoderInput.encoderData.stateZ    = digitalRead(this->PIN.ENCODER_BUTTON);        
+        encoderInput.encoderData.countDelta = mcu11PcntEncoder_getCountDelta();
         this->p_encoder->setHalData(&encoderInput);
         //p_oen schreiben
         if(this->p_oen->newDataAvailable())

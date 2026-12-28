@@ -5,6 +5,7 @@
 #include "HAL_interface.h"
 #include "PCA9685.h"
 #include "PCF8574.h"
+#include "quadratureDecoder.h"
 
 //-------------------------------------------------------------
 //Card definition
@@ -37,6 +38,7 @@ class HAL_DIN11: public halInterface, private BPLC_moduleErrorHandler, private B
     PCF8574 PCF;
  
     BPLC_channelMap channels;
+    sQuadratureDecoder_t arrDecoder[DIN11_CHANNEL_COUNT] = {};   ///< Bedienencoder, Index = Kanal der Spur A
     const uint8_t PIN[DIN11_CHANNEL_COUNT] = {3, 2, 1, 0, 4, 5, 6, 7};
  };
 
