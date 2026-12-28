@@ -237,6 +237,7 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     BPLC_extensionCardManager*  ecmForSlowSpeed = nullptr;
     BPLC_extensionCardManager*  ecmForHighSpeed = nullptr; 
     void                        setupHardware   ();
+    void                        setupHighSpeedEcm();
     void                        tickHardware    ();
      
     struct 

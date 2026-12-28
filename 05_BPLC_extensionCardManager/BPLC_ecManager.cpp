@@ -160,6 +160,7 @@ BPLC_extensionCardManager::BPLC_extensionCardManager()
     }
     this->to_readInputs.setInterval(DIN_READ_WINDOW_MS_30);
     this->to_safetyRead.setInterval(DIN_SAFETY_READ_MS_100);
+    this->listMutex = xSemaphoreCreateMutex();
 }
 BPLC_extensionCardManager::~BPLC_extensionCardManager()
 {
@@ -230,17 +231,11 @@ void BPLC_extensionCardManager::mapObjectToExtensionCard(IO_Interface* P_IO_OBJE
             }
             if(EXTENSION_CARD_COULD_NEED_REALTIME_PROCESSING)
             {
-                switch(P_IO_OBJECT->getIoType())
-                {
-                    case IO_TYPE__DIGITAL_COUNTER:
-                    case IO_TYPE__POSITION_ENCODER:
-                    case IO_TYPE__RPM_SENS:
-                        if(ADDR < DIN11_ADDRESS_COUNT)
-                        {
-                            this->ecCardNeedRealTimeProcessing[ADDR] = true;        //Diese EC als Echtzeitfähig makieren
-                        }
-                    break;
-                }
+                this->markRealTimeCard(CARD, ADDR, P_IO_OBJECT->getIoType());
+            }
+            else
+            {
+                //Nur DIN11 wird bei jedem Interrupt gelesen
             }
         }
     }
@@ -350,7 +345,14 @@ bool BPLC_extensionCardManager::addNewExtensionCard(const e_EC_TYPE_t CARD, cons
 }
 void BPLC_extensionCardManager::tick()
 {
-    if(this->p_firstExtensionCard!= nullptr)
+    //Ganzer Durchlauf unter Sperre: eine Karte darf nicht waehrend des Ticks in ein anderes ECM wandern.
+    //Wartet eine Listenaenderung, setzt dieser Tick aus, sonst holt sich der 0-ms-Task den Mutex sofort wieder.
+    const bool IS_LIST_FREE = ((!this->isListChangeRequested) && (pdTRUE == xSemaphoreTake(this->listMutex, 0)));
+    if(!IS_LIST_FREE)
+    {
+        //Liste wird gerade geaendert, naechster Durchlauf
+    }
+    else if(this->p_firstExtensionCard!= nullptr)
     {
         extensionCard*  p_extensionCardToTick       = this->p_firstExtensionCard;     
 
@@ -407,6 +409,18 @@ void BPLC_extensionCardManager::tick()
             p_extensionCardToTick = p_extensionCardToTick->getNext();      
         }    
     }
+    else
+    {
+        //Keine Karten angelegt
+    }
+    if(IS_LIST_FREE)
+    {
+        xSemaphoreGive(this->listMutex);
+    }
+    else
+    {
+        //Mutex nicht genommen
+    }
 }
 
 //Listen Handling
@@ -427,15 +441,28 @@ extensionCard* BPLC_extensionCardManager::getExtensionCard(const e_EC_TYPE_t SEA
 }
 void BPLC_extensionCardManager::addExtensionCardToList(extensionCard* CARD_TO_ADD)
 {    
-    if(this->p_firstExtensionCard == nullptr)
-    {
-        this->p_firstExtensionCard = CARD_TO_ADD;
-    }
-    else
-    {
-        CARD_TO_ADD->setNext(this->p_firstExtensionCard);
-        this->p_firstExtensionCard = CARD_TO_ADD;
-    }  
+    this->lockListForChange();
+    CARD_TO_ADD->setNext(this->p_firstExtensionCard);
+    this->p_firstExtensionCard = CARD_TO_ADD;
+    this->unlockListAfterChange();
+}
+
+/**
+ * @brief  Sperrt die Kartenliste fuer eine Aenderung, wartet auf das Ende eines laufenden Ticks.
+ */
+void BPLC_extensionCardManager::lockListForChange()
+{
+    this->isListChangeRequested = true;
+    xSemaphoreTake(this->listMutex, portMAX_DELAY);
+}
+
+/**
+ * @brief  Gibt die Kartenliste nach einer Aenderung wieder fuer den Tick frei.
+ */
+void BPLC_extensionCardManager::unlockListAfterChange()
+{
+    xSemaphoreGive(this->listMutex);
+    this->isListChangeRequested = false;
 }
 void BPLC_extensionCardManager::deleteExtensionCardFromList(extensionCard* CARD_TO_DELETE_FROM_LIST)
 {    
@@ -469,6 +496,126 @@ void BPLC_extensionCardManager::deleteExtensionCardFromList(extensionCard* CARD_
         }
     }       
 }
+/**
+ * @brief  Prueft, ob dieses ECM die Karte fuehrt.
+ * @param  CARD  Kartentyp.
+ * @param  ADDR  Kartenadresse.
+ * @return TRUE, wenn die Karte in der Liste steht.
+ */
+bool BPLC_extensionCardManager::hasExtensionCard(const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR)
+{
+    return (nullptr != this->getExtensionCard(CARD, ADDR));
+}
+
+/**
+ * @brief  Haengt eine Karte aus der Liste aus, ohne sie zu loeschen. HAL und gemappte Kanaele
+ *         bleiben erhalten, damit ein anderes ECM die Karte mit adoptExtensionCard() uebernimmt.
+ *         Nur waehrend des Setups aufrufen.
+ * @param  CARD  Kartentyp.
+ * @param  ADDR  Kartenadresse.
+ * @return Ausgehaengte Karte, nullptr wenn nicht vorhanden.
+ */
+extensionCard* BPLC_extensionCardManager::releaseExtensionCard(const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR)
+{
+    extensionCard* const P_CARD = this->getExtensionCard(CARD, ADDR);
+
+    if(nullptr != P_CARD)
+    {
+        this->lockListForChange();
+        if(P_CARD == this->p_firstExtensionCard)
+        {
+            this->p_firstExtensionCard = P_CARD->getNext();
+        }
+        else
+        {
+            extensionCard* p_previousCard = this->p_firstExtensionCard;
+            while((nullptr != p_previousCard) && (P_CARD != p_previousCard->getNext()))
+            {
+                p_previousCard = p_previousCard->getNext();
+            }
+            if(nullptr != p_previousCard)
+            {
+                p_previousCard->setNext(P_CARD->getNext());
+            }
+            else
+            {
+                //Kann nicht auftreten, die Karte wurde in dieser Liste gefunden
+            }
+        }
+        P_CARD->setNext(nullptr);
+        this->unlockListAfterChange();
+        if((ADDR < DIN11_ADDRESS_COUNT) && (EC__DIN11revA == CARD))
+        {
+            this->ecCardNeedRealTimeProcessing[ADDR] = false;
+        }
+        else
+        {
+            //Keine Echtzeitmarkierung
+        }
+        this->printLog(getEcName(CARD) + "(" + String(ADDR + 1) + ") RELEASED FROM " + this->ECM_NAME, __FILENAME__, __LINE__);
+    }
+    else
+    {
+        //Karte nicht in diesem ECM
+    }
+    return P_CARD;
+}
+
+/**
+ * @brief  Uebernimmt eine mit releaseExtensionCard() ausgehaengte Karte mit allen gemappten Kanaelen.
+ * @param  P_CARD  Ausgehaengte Karte, nullptr wird ignoriert.
+ */
+void BPLC_extensionCardManager::adoptExtensionCard(extensionCard* const P_CARD)
+{
+    if(nullptr != P_CARD)
+    {
+        const e_EC_TYPE_t CARD = P_CARD->getCardType();
+        const e_EC_ADDR_t ADDR = P_CARD->getAddr();
+        halInterface* const P_HAL = P_CARD->getHalInterface();
+
+        //Echtzeitmarkierung aus den bereits gemappten Kanaelen uebernehmen
+        for(uint8_t channelIndex = 0; channelIndex < P_HAL->getChannelCount(); channelIndex++)
+        {
+            IO_Interface* const P_IO_OBJECT = P_HAL->getChannelObject(channelIndex);
+            if((nullptr != P_IO_OBJECT) && (EC__DIN11revA == CARD))
+            {
+                this->markRealTimeCard(CARD, ADDR, P_IO_OBJECT->getIoType());
+            }
+            else
+            {
+                //Freier Kanal oder keine DIN11
+            }
+        }
+        this->addExtensionCardToList(P_CARD);
+        this->printLog(getEcName(CARD) + "(" + String(ADDR + 1) + ") MOVED TO " + this->ECM_NAME, __FILENAME__, __LINE__);
+    }
+    else
+    {
+        //Keine Karte uebergeben
+    }
+}
+
+/**
+ * @brief  Markiert eine DIN11 fuer das Lesen bei jedem Interrupt, wenn der Kanal schnell ist.
+ * @param  CARD     Kartentyp.
+ * @param  ADDR     Kartenadresse.
+ * @param  IO_TYPE  IO-Typ des gemappten Kanals.
+ */
+void BPLC_extensionCardManager::markRealTimeCard(const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR, const e_IO_TYPE_t IO_TYPE)
+{
+    const bool IS_FAST_TYPE = ((IO_TYPE__DIGITAL_COUNTER == IO_TYPE) || (IO_TYPE__POSITION_ENCODER == IO_TYPE) || (IO_TYPE__RPM_SENS == IO_TYPE));
+    const bool IS_DIN_CARD  = ((EC__DIN11revA == CARD) && (DIN11_ADDRESS_COUNT > ADDR));
+
+    if(IS_FAST_TYPE && IS_DIN_CARD)
+    {
+        this->ecCardNeedRealTimeProcessing[ADDR] = true;
+    }
+    else
+    {
+        //Normaler Kanal, Lesen im Lesefenster genuegt
+    }
+}
+
 void BPLC_extensionCardManager::startCurrentTuningMot11(const e_EC_ADDR_t ADDR)
 {
     extensionCard* p_mot = this->getExtensionCard(EC__MOT11revA, ADDR);

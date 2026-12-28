@@ -79,6 +79,10 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
     void                tick                                ();    
     void                mapObjectToExtensionCard            (IO_Interface* P_IO_OBJECT, const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR, const e_EC_CHANNEL_t CHANNEL);
     bool                addNewExtensionCard                 (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR);
+    //Karte zwischen zwei ECMs verschieben, nur waehrend des Setups (eine physische Karte gehoert genau einem ECM)
+    bool                hasExtensionCard                    (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR);
+    extensionCard*      releaseExtensionCard                (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR);
+    void                adoptExtensionCard                  (extensionCard* const P_CARD);
     //Modul Error Interface   
     uint8_t             getModuleErrorCount                 ()                                                      {return this->getErrorCount();}
     e_BPLC_ERROR_t      getModuleErrorCode                  (uint8_t ERROR_NUMBER)                                  {return this->getError(ERROR_NUMBER)->errorCode;}
@@ -107,6 +111,11 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
     void                addExtensionCardToList              (extensionCard* CARD_TO_ADD);
     extensionCard*      getExtensionCard                    (const e_EC_TYPE_t  SEARCHED_EXTENSION_CARD, const e_EC_ADDR_t ADDR);
     void                deleteExtensionCardFromList         (extensionCard* CARD_TO_DELETE_FROM_LIST);
+    void                markRealTimeCard                    (const e_EC_TYPE_t CARD, const e_EC_ADDR_t ADDR, const e_IO_TYPE_t IO_TYPE);
+    SemaphoreHandle_t   listMutex = nullptr;                ///< Tick haelt ihn fuer den ganzen Durchlauf, Aendern der Kartenliste wartet darauf
+    volatile bool       isListChangeRequested = false;      ///< Tick setzt aus, damit eine Listenaenderung den Mutex sicher bekommt
+    void                lockListForChange                   ();
+    void                unlockListAfterChange               ();
 
     //Einlesen der DIN-Karten nach Interrupt
     Timeout             to_readInputs;                  ///< Lesefenster, laeuft bis DIN_READ_WINDOW_MS_30 nach dem letzten Interrupt

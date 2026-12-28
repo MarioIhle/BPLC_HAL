@@ -1,6 +1,6 @@
 {
     "name": "BPLC_HAL",
-    "version": "2.8.1",
+    "version": "2.8.2",
     "description": "BPLC hardware abstraction layer",
     "keywords": [
         "bplc",
