@@ -1096,7 +1096,7 @@ details.log-box summary
     </div>
     <div class="spacer"></div>
     <div class="group" title="Sendet an alle verbundenen MCUs mit Haken &quot;Mehrfach&quot;">
-        <span class="hint">An markierte MCUs</span>
+        <span class="hint" id="broadcastHint">An markierte MCUs</span>
         <select id="broadcastCommand"></select>
         <button id="btnBroadcast">Senden</button>
     </div>
@@ -1177,14 +1177,12 @@ const MODE_BUTTONS = [
 ];
 
 const ACK_ERRORS_COMMAND = { key: KEY.RESET_ERRORS, label: "Fehler quittieren" };
-const DISABLE_ERRORS_COMMAND = { key: KEY.DISABLE_ERRORS, label: "Fehlererkennung aus",
-                                 confirm: "Fehlererkennung abschalten? Fehler werden danach nicht mehr gesetzt." };
+const DISABLE_ERRORS_COMMAND = { key: KEY.DISABLE_ERRORS, label: "Fehlererkennung aus" };
 const NET_DEBUG_COMMAND = { key: KEY.NET_DEBUG, label: "Netz-Debug" };
-const RESET_NODES_COMMAND = { key: KEY.RESET_NODES, label: "Alle Knoten neu starten",
-                              confirm: "Alle Knoten im Netz neu starten? Wirkt nur am Master." };
-const RESET_SETTINGS_COMMAND = { key: KEY.RESET_SETTINGS, label: "Einstellungen löschen",
-                                 confirm: "Parameter-Flash löschen und Standardwerte laden? Adresse und MCU-Typ gehen verloren, die MCU startet neu." };
-const SOFT_RESET_COMMAND = { key: KEY.SOFT_RESET, label: "Neustart", confirm: "MCU neu starten?" };
+const RESET_NODES_COMMAND = { key: KEY.RESET_NODES, label: "Alle Knoten neu starten" };
+const RESET_SETTINGS_COMMAND = { key: KEY.RESET_SETTINGS, label: "Einstellungen löschen" };
+const SOFT_RESET_COMMAND = { key: KEY.SOFT_RESET, label: "Neustart" };
+const BROADCAST_HINT_TEXT = "An markierte MCUs";
 
 /** Einstellungen, die die Firmware umschaltet; Feld aus "Einstellungen lesen" */
 const SETTING_TOGGLES = [
@@ -2079,13 +2077,7 @@ class McuPanel
         const isValid = (Number.isInteger(address) && (0 <= address) && (NETWORK_ADDRESS_MAX >= address));
         if(isValid)
         {
-            const question = (0 === address)
-                ? "Netzwerk abschalten (Adresse 0)? Die MCU startet neu."
-                : "Adresse " + address + " setzen? Wirkt nur, wenn die MCU noch keine Adresse hat.";
-            if(window.confirm(this.title() + ": " + question))
-            {
-                this.sendCommand(KEY.SET_ADDRESS, address, "Adresse " + address);
-            }
+            this.sendCommand(KEY.SET_ADDRESS, address, "Adresse " + address);
         }
         else
         {
@@ -2096,10 +2088,7 @@ class McuPanel
     setMcu()
     {
         const type = MCU_TYPES.find(entry => String(entry.payload) === this.mcuSelect.value);
-        if(window.confirm(this.title() + ": MCU-Typ auf " + type.label + " setzen? Die MCU startet neu."))
-        {
-            this.sendCommand(KEY.DEFINE_MCU, type.payload, "MCU " + type.label);
-        }
+        this.sendCommand(KEY.DEFINE_MCU, type.payload, "MCU " + type.label);
     }
 
     writeOutput(card, channel, value, value2)
@@ -3628,17 +3617,14 @@ function addPanel(cfg)
 
 async function removePanel(panel)
 {
-    if(window.confirm("Spalte \"" + panel.title() + "\" entfernen?"))
+    if(panel.isConnected)
     {
-        if(panel.isConnected)
-        {
-            await panel.disconnect(false);
-        }
-        panels.splice(panels.indexOf(panel), 1);
-        panel.root.remove();
-        renderEmpty();
-        saveStore();
+        await panel.disconnect(false);
     }
+    panels.splice(panels.indexOf(panel), 1);
+    panel.root.remove();
+    renderEmpty();
+    saveStore();
 }
 
 /** Ordnet freigegebene Ports den gespeicherten Spalten ueber USB-Kennung und Reihenfolge zu */
@@ -3694,16 +3680,19 @@ function initHeader()
             }
         }
     });
+    // Rueckfrage nur bei Betriebsartwechsel, sonst Hinweis statt Popup
+    const broadcastHint = document.getElementById("broadcastHint");
     document.getElementById("btnBroadcast").addEventListener("click", () =>
     {
         const cmd = BROADCAST[Number(select.value)];
         const targets = panels.filter(panel => panel.isConnected && panel.cfg.selected);
         if(0 === targets.length)
         {
-            window.alert("Keine verbundene MCU mit Haken \"Mehrfach\".");
+            broadcastHint.textContent = "Keine verbundene MCU mit Haken \"Mehrfach\"";
         }
         else
         {
+            broadcastHint.textContent = BROADCAST_HINT_TEXT;
             const names = targets.map(panel => panel.title()).join(", ");
             const isConfirmed = (!cmd.confirm) || window.confirm(cmd.confirm + "\n\nAn: " + names);
             if(isConfirmed)
