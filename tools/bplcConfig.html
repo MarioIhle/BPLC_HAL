@@ -1650,7 +1650,7 @@ class McuPanel
 
         this.addressValue = el("span", { className: "setting-value" });
         this.addressInput = el("input", { type: "number", className: "short", min: 0, max: NETWORK_ADDRESS_MAX, value: 1, title: "0 = Netzwerk aus" });
-        const btnAddress = el("button", { textContent: "Setzen", title: "Key 0x20. Ändern: erst 0 setzen (Netz aus, Neustart), dann die neue Adresse" });
+        const btnAddress = el("button", { textContent: "Setzen", title: "Key 0x20. Läuft schon ein Netz, startet die MCU mit der neuen Adresse neu (ab 2.8.4)" });
         btnAddress.addEventListener("click", () => this.setAddress());
         toggles.append(el("div", { className: "toggle-row" }, [el("span", { textContent: "Netzwerkadresse" }),
             el("div", { className: "row" }, [this.addressValue, this.addressInput, btnAddress])]));
@@ -2625,7 +2625,7 @@ class McuPanel
         }
         else if("NODE ALREADY DEFINED" === line)
         {
-            this.sys("Adresse nicht geändert: erst Adresse 0 setzen (Neustart), danach die neue Adresse", "err");
+            this.sys("Adresse nicht geändert: Firmware vor 2.8.4, erst Adresse 0 setzen (Neustart), danach die neue Adresse", "err");
         }
         else
         {

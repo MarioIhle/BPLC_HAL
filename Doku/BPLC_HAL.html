@@ -135,7 +135,7 @@ footer { color: var(--muted); font-size: .82rem; border-top: 1px solid var(--lin
   <h1>BPLC_HAL</h1>
   <p>Gemeinsame Bibliothek aller BertaNet-Knoten. Sie bringt den Applikationsrahmen <code>BPLC</code> mit Zustandsmaschine, Safe State, Watchdog, Onboard-Display und seriellem Controlpanel mit. Dazu kommen die Hardware-Abstraktion für die ESP32-Steuerung MCU11 und ihre I²C-Erweiterungskarten. Ein Knotenprojekt legt nur IO-Objekte und Ports an, ordnet sie Kartenkanälen und dem Bus zu und schreibt seine Logik in <code>loop()</code>.</p>
   <div class="specs">
-    <div class="spec"><span class="label">Version</span><b>2.8.3</b></div>
+    <div class="spec"><span class="label">Version</span><b>2.8.4</b></div>
     <div class="spec"><span class="label">Plattform</span><b>ESP32 · MCU11 revA/B/C</b></div>
     <div class="spec"><span class="label">Framework</span><b>Arduino · espressif32</b></div>
     <div class="spec"><span class="label">Abhängigkeiten</span><b>BertaNetPorts 7de95d0 · Standartlibs</b></div>
@@ -434,7 +434,7 @@ void loop()
         <tr><td class="num">24 10 00 25</td><td>Stop</td><td>Zustand STOP</td><td>–</td></tr>
         <tr><td class="num">24 11 00 25</td><td>Run</td><td>Zustand RUN (auch aus dem Safe State)</td><td>–</td></tr>
         <tr class="group"><td colspan="4">Kommunikation</td></tr>
-        <tr><td class="num">24 20 nn 25</td><td>Set device address</td><td><code>nn</code> = Busadresse (01 = Master). Ist noch keine Node angelegt, startet der Bus sofort (Warmstart), sonst kommt „NODE ALREADY DEFINED“. <code>00</code> schaltet den Bus ab und startet neu.</td><td>ja</td></tr>
+        <tr><td class="num">24 20 nn 25</td><td>Set device address</td><td><code>nn</code> = Busadresse (01 = Master). Speichert die Adresse. Ist noch keine Node angelegt, startet der Bus sofort (Warmstart). Läuft schon eine Node, startet die MCU mit der neuen Adresse neu (seit 2.8.4, vorher „NODE ALREADY DEFINED“, erst <code>00</code> nötig). <code>00</code> schaltet den Bus ab und startet neu.</td><td>ja</td></tr>
         <tr><td class="num">24 21 00 25</td><td>Network debug mode</td><td>Debugmodus der eigenen Node</td><td>–</td></tr>
         <tr><td class="num">24 22 00 25</td><td>Reset all nodes</td><td>Busweiter Neustart. Auch die eigene BPLC startet neu.</td><td>–</td></tr>
         <tr><td class="num">24 23 00 25</td><td>Observe network connection</td><td>Busüberwachung umschalten</td><td>ja</td></tr>

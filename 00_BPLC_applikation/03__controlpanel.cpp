@@ -243,25 +243,27 @@ void BPLC::tickControlPanel()
             
 //Kommunikation
             case BPLC_PLI_KEY__NETWORK_SET_DEVICE_ADDRESS:
-                if(COMMAND.command.payload == 0)
+            {
+                const uint8_t NEW_ADDRESS       = COMMAND.command.payload;
+                const bool    IS_NODE_RUNNING   = (nullptr != this->APP_COM.p_comNode);
+
+                this->APP_APP.settings.device.communication.deviceAddress = NEW_ADDRESS;
+                this->saveDeviceSettings();
+                Serial.print("DEVICE ADDRESS SET TO "); Serial.println(NEW_ADDRESS);
+
+                //Eine laufende Node laesst sich nicht umbauen (comTask, Rolle Master/Slave): neu starten
+                const bool IS_REBOOT_REQUIRED = (IS_NODE_RUNNING || (0 == NEW_ADDRESS));
+                if(IS_REBOOT_REQUIRED)
                 {
-                    Serial.println("DISABLE NETWORK NODE, need to reboot");
-                    this->APP_APP.settings.device.communication.deviceAddress = 0;
-                    this->saveDeviceSettings();
+                    Serial.println("NETWORK ADDRESS CHANGED, reboot...");
                     this->triggerSoftReset();
-                }                
-                else if(this->APP_COM.p_comNode == nullptr)
-                {
-                    this->APP_APP.settings.device.communication.deviceAddress = COMMAND.command.payload;
-                    this->saveDeviceSettings();
-                    Serial.print("DEVICE ADDRESS SET TO "); Serial.println(this->APP_APP.settings.device.communication.deviceAddress);
-                    //Warmstart
-                    this->setupNetwork();
                 }
                 else
                 {
-                    Serial.println("NODE ALREADY DEFINED");
-                }                
+                    //Noch keine Node: Warmstart
+                    this->setupNetwork();
+                }
+            }
                 break;
 
             case BPLC_PLI_KEY__NETWORK_DEBUG_MODE:
