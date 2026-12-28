@@ -135,7 +135,7 @@ footer { color: var(--muted); font-size: .82rem; border-top: 1px solid var(--lin
   <h1>BPLC_HAL</h1>
   <p>Gemeinsame Bibliothek aller BertaNet-Knoten. Sie bringt den Applikationsrahmen <code>BPLC</code> mit Zustandsmaschine, Safe State, Watchdog, Onboard-Display und seriellem Controlpanel mit. Dazu kommen die Hardware-Abstraktion für die ESP32-Steuerung MCU11 und ihre I²C-Erweiterungskarten. Ein Knotenprojekt legt nur IO-Objekte und Ports an, ordnet sie Kartenkanälen und dem Bus zu und schreibt seine Logik in <code>loop()</code>.</p>
   <div class="specs">
-    <div class="spec"><span class="label">Version</span><b>2.7.1</b></div>
+    <div class="spec"><span class="label">Version</span><b>2.8.3</b></div>
     <div class="spec"><span class="label">Plattform</span><b>ESP32 · MCU11 revA/B/C</b></div>
     <div class="spec"><span class="label">Framework</span><b>Arduino · espressif32</b></div>
     <div class="spec"><span class="label">Abhängigkeiten</span><b>BertaNetPorts 7de95d0 · Standartlibs</b></div>
@@ -148,7 +148,7 @@ footer { color: var(--muted); font-size: .82rem; border-top: 1px solid var(--lin
   <div class="section-head">
     <span class="label">Einstieg</span>
     <h2>So nutzt ein Knoten die BPLC</h2>
-    <p>Ein Knoten bindet die Bibliothek per <code>lib_deps</code> mit festem Commit ein. In <code>setup()</code> ruft er <code>begin()</code> auf, ordnet IO-Objekte den Kartenkanälen und Ports dem Bus zu. In <code>loop()</code> läuft seine Logik nur, solange <code>runUserApp()</code> wahr ist. Die BPLC selbst läuft in eigenen Tasks, ein <code>tick()</code>-Aufruf in <code>loop()</code> ist nicht nötig. Beispiel: <a href="../../BertaSchaltschrank230V/Doku/BertaSchaltschrank230V.html">BertaSchaltschrank230V</a>, <code>src/main.cpp</code> (gekürzt). Die Knotenprojekte pinnen BPLC_HAL noch auf <code>b2fc7b0</code> (2.7.0), die Umstellung auf 2.7.1 folgt.</p>
+    <p>Ein Knoten bindet die Bibliothek per <code>lib_deps</code> mit festem Commit ein. In <code>setup()</code> ruft er <code>begin()</code> auf, ordnet IO-Objekte den Kartenkanälen und Ports dem Bus zu. In <code>loop()</code> läuft seine Logik nur, solange <code>runUserApp()</code> wahr ist. Die BPLC selbst läuft in eigenen Tasks, ein <code>tick()</code>-Aufruf in <code>loop()</code> ist nicht nötig. Beispiel: <a href="../../BertaSchaltschrank230V/Doku/BertaSchaltschrank230V.html">BertaSchaltschrank230V</a>, <code>src/main.cpp</code> (gekürzt). Die Knotenprojekte pinnen BPLC_HAL auf den Tag <code>2v8.3</code>.</p>
   </div>
   <pre>; platformio.ini
 lib_deps =
@@ -665,7 +665,7 @@ void loop()
 </section>
 
 <footer>
-  <span>Stand 16.11.2026 · Commit <code>591eebe</code> · BPLC_HAL 2.7.1</span>
+  <span>Stand 28.12.2026 · Commit <code>7671073</code> · BPLC_HAL 2.8.3</span>
   <span>Quellen: <code>library.json</code>, <code>Doku/tasks.txt</code>, <code>00_BPLC_applikation/*</code>, <code>01_BPLC_errorManager/*</code>, <code>02_BPLC_controlInterface/*</code> (inkl. <code>SystemControl.ptp</code>), <code>03_BPLC_ioBaseTypes/*</code> und <code>types/*.h</code>, <code>04_BPLC_logPrint/*</code>, <code>05_BPLC_extensionCardManager/*</code>, <code>10_BPLC_I2C_Node/*</code>, <code>10_HAL_interface/HAL_interface.h</code>, <code>11_HAL_MCU11/*</code> bis <code>19_HAL_NANO11/*</code>, <code>scripts/generate_build_metadata.py</code>, <code>git log</code>; Beispiel aus <code>BertaSchaltschrank230V/src/main.cpp</code> und <code>platformio.ini</code></span>
 </footer>
 </div>
