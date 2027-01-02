@@ -42,6 +42,9 @@
 #include "OLED_DISPLAY.h" 
 #include "hmiMenu.h"
 #include "hmiValues.h"
+#include "hmiTone.h"
+#include "deviceName.h"
+#include "startupCheck.h"
 //Network
 
 #include "BertaNetNode.h"
@@ -163,10 +166,13 @@ class BPLC: BPLC_logPrint, CRC16Calculator
     void            saveDeviceSettings  ();
     bool            loadDeviceSettings  ();
     void            loadDefaultParameter();     
+    void            loadDeviceName      ();
+    void            handleNameLine      (const String LINE);
     
     struct
     {
         e_APP_MODE_t   deviceMode;
+        char           arrDeviceName[DEVICE_NAME_LENGTH_14];   ///< Eigener Flash-Key, leer = kein Name
         int16_t        virtualDipSwitch[vDIP_COUNT]; 
 
         struct
@@ -255,6 +261,38 @@ class BPLC: BPLC_logPrint, CRC16Calculator
         Timeout     to_refresh;
     }APP_HMI;    
      
+    //APP_SIGNAL: Startanzeige, Identifizieren, Tonfolgen (09__signals.cpp)
+    void            setupSignals        ();
+    void            tickSignals         ();
+    bool            isSignalScreenActive();
+    void            startIdentify       ();
+    void            finishIdentify      ();
+    void            tickStartup         (const bool IS_ABORT_REQUESTED);
+    eStartupState_t getStartupState     (const eStartupModule_t MODULE);
+    bool            isCardErrorSet      ();
+    void            showStartupScreen   ();
+    void            showSignalScreen    (const sOledScreen_t* const CP_SCREEN);
+    void            returnToMenu        ();
+    void            applyModeSignals    ();
+    void            applyWarnTone       ();
+    void            playTones           (const sHmiTone_t* const CP_TONES, const uint8_t TONE_COUNT, const uint8_t REPEAT_COUNT);
+    void            playConfirmTones    ();
+    void            stopTones           ();
+    void            tickLinkTones       ();
+    void            updateLinks         ();
+    void            tickTones           ();
+
+    struct
+    {
+        sStartupCheck_t     startup;
+        bool                isIdentifyActive;
+        uint32_t            identifyStart_ms;
+        bool                wasButtonDown;      ///< Flanke des Tasters, der die Anzeige beendet
+        sHmiTonePlayer_t    tonePlayer;
+        uint32_t            linkCheck_ms;       ///< Letzte Abfrage der Busverbindungen
+        uint16_t            shownFrequency_hz;  ///< Zuletzt an den Buzzer gegebene Frequenz
+    }APP_SIGNAL;
+
     BPLC_moduleErrorHandler systemErrorManager;
     void setupErrorDetection ();
     void tickErrorDetection  ();

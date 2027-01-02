@@ -21,6 +21,7 @@ typedef enum
     BPLC_PLI_KEY__GET_IO_STATES,
     BPLC_PLI_KEY__GET_ERROR_LIST,
     BPLC_PLI_KEY__GET_TASK_LOAD,
+    BPLC_PLI_KEY__IDENTIFY,
 
     //Applikation
     BPLC_PLI_KEY__DEVICE_MODE_STOP = 0x10,
@@ -70,13 +71,15 @@ void BPLC::tickControlPanel()
         const bool IS_POLL = ((BPLC_PLI_KEY__GET_IO_STATES == COMMAND.command.key) || (BPLC_PLI_KEY__GET_DEVICE_MODE == COMMAND.command.key)
                            || (BPLC_PLI_KEY__IO_STREAM == COMMAND.command.key) || (BPLC_PLI_KEY__GET_ERROR_LIST == COMMAND.command.key)
                            || (BPLC_PLI_KEY__NETWORK_GET_NODES == COMMAND.command.key) || (BPLC_PLI_KEY__GET_TASK_LOAD == COMMAND.command.key));
-        if(!IS_POLL)
+        //Identifizieren hat einen eigenen Ton
+        const bool IS_IDENTIFY = (BPLC_PLI_KEY__IDENTIFY == COMMAND.command.key);
+        if((!IS_POLL) && (!IS_IDENTIFY))
         {
             this->beep(1, 50);
         }
         else
         {
-            //Abfrage ohne Ton
+            //Kein Quittungston
         }
 
         switch (COMMAND.command.key)
@@ -129,6 +132,11 @@ void BPLC::tickControlPanel()
                 this->printTaskLoad();
                 break;
 
+            case BPLC_PLI_KEY__IDENTIFY:
+                Serial.println("IDENTIFY DEVICE");
+                this->startIdentify();
+                break;
+
             case BPLC_PLI_KEY__RESET_ALL_ERRORS:               
                 this->systemErrorManager.resetAllErrors(__FILENAME__, __LINE__);                 
                 break;
@@ -151,6 +159,7 @@ void BPLC::tickControlPanel()
                 Serial.print("oledAvailable:"); Serial.println(this->APP_APP.settings.device.extensionCards.oledAvailable);         
               
                 Serial.println("------APPLIKATION SETTINGS------");
+                Serial.print("Device name: ");          Serial.println(this->APP_APP.arrDeviceName);
                 Serial.print("encoder beep: ");         Serial.println(this->APP_APP.settings.device.application.f_beepOnEncoderInput);
                 Serial.print("encoder inverted:  ");    Serial.println(this->APP_APP.settings.device.application.f_encoderInverted);
                 Serial.print("buzzer used:  ");         Serial.println(this->APP_APP.settings.device.application.f_useBuzzer);

@@ -1,6 +1,6 @@
 {
     "name": "BPLC_HAL",
-    "version": "2.9.0",
+    "version": "2.9.1",
     "description": "BPLC hardware abstraction layer",
     "keywords": [
         "bplc",
@@ -29,6 +29,8 @@
             "+<05_BPLC_extensionCardManager/*.c>",
             "+<06_BPLC_taskMonitor/*.c>",
             "+<07_BPLC_hmi/*.c>",
+            "+<08_BPLC_deviceName/*.c>",
+            "+<09_BPLC_startup/*.c>",
             "+<10_BPLC_I2C_Node/*.cpp>",
             "+<11_HAL_MCU11/*.cpp>",
             "+<11_HAL_MCU11/*.c>",
@@ -53,6 +55,8 @@
             "-I05_BPLC_extensionCardManager",
             "-I06_BPLC_taskMonitor",
             "-I07_BPLC_hmi",
+            "-I08_BPLC_deviceName",
+            "-I09_BPLC_startup",
             "-I10_BPLC_I2C_Node",
             "-I10_HAL_interface",
             "-I11_HAL_MCU11",

@@ -19,6 +19,7 @@
 #include "Arduino.h"
 #include "HAL_interface.h"
 #include "MCU11_pcntEncoder.h"
+#include "MCU11_buzzer.h"
 
 
 //#define DEBUGGING_MCU11_revA    //p_oen und Buzzer pin wird verwedet für debugging

@@ -64,10 +64,13 @@ void BPLC::begin()
       this->saveDeviceSettings();
    }
 
+   this->loadDeviceName();
+
    //Kartenquelle vor setupHardware lesen, dort werden die Karten echt oder virtuell angelegt
    this->setupOperatingMode();
 
    //Module initialisieren   
+   this->setupSignals();
    this->setupApplication();      
    this->setupHMI();   
    this->setupHardware();      
@@ -141,7 +144,14 @@ void BPLC::tick()
          this->tickNetwork();
          this->tickControlPanel();        
          this->tickOperatingMode();
-         this->tickHMI();  
+         if(!this->isSignalScreenActive())
+         {
+            this->tickHMI();
+         }
+         else
+         {
+            //Startanzeige oder Identifizieren belegt Display und Encoder
+         }
          break;
 
       case APP_MODE__INIT:
@@ -157,6 +167,16 @@ void BPLC::tick()
          this->setDeviceModeInternal(APP_MODE__SAFE_STATE);
          break;
    }    
+
+   //Auch in INIT: die Startanzeige begleitet das Setup, sobald begin() fertig ist
+   if(this->APP_APP.setup.f_bplcSetupDone)
+   {
+      this->tickSignals();
+   }
+   else
+   {
+      //Hardware noch nicht angelegt
+   }
 
    const bool SOFT_RESET_TRIGGERD = this->APP_APP.softReset.to_resetDelay.check();
    if(SOFT_RESET_TRIGGERD)
@@ -210,11 +230,14 @@ void BPLC::setDeviceModeInternal(const e_APP_MODE_t MODE)
          //Ausgaenge bleiben in der Hand der App
       }
 
+      //Beim Start ersetzt die Startmelodie die Pieptoene der Betriebsart
+      const bool IS_BEEP_ALLOWED = (!this->APP_SIGNAL.startup.isActive);
+      this->applyModeSignals();
+
       switch(MODE)
       {
          case APP_MODE__STOP:
             this->printLog("DEVICEMODE: STOP", __FILENAME__, __LINE__);
-            this->APP_HAL.LD1_DEVICE_STATE.blinkContinious(1, 500, 500);      
             this->APP_HAL.OEN.reset(); 
             this->beep(1, 500);
             break;
@@ -222,33 +245,49 @@ void BPLC::setDeviceModeInternal(const e_APP_MODE_t MODE)
          default:
          case APP_MODE__SAFE_STATE:
             this->printLog("DEVICEMODE: SAFE STATE", __FILENAME__, __LINE__);
-            this->APP_HAL.LD1_DEVICE_STATE.blinkContinious(1, 100, 100);     
             this->APP_HAL.LD3_ERROR_OUT.blinkContinious((uint8_t)this->systemErrorManager.getError()->errorCode , 500, 1500);    
-            this->APP_HAL.BUZZER.blinkContinious(3, 100, 30000);
             this->APP_HAL.OEN.reset();  
             break;
 
          case APP_MODE__RUN:
             this->printLog("DEVICEMODE: RUN ", __FILENAME__, __LINE__);
             this->APP_HAL.OEN.set();           
-            this->APP_HAL.LD1_DEVICE_STATE.fade(500, 500); 
-            this->APP_HAL.BUZZER.blinkOnce(1, 50);
+            if(IS_BEEP_ALLOWED)
+            {
+               this->beep(1, 50);
+            }
+            else
+            {
+               //Startmelodie
+            }
             break;
 
          case APP_MODE__DIAGNOSE:
             //OEN bleibt an, sonst wirken die vom Host geschriebenen Ausgaenge nicht
             this->printLog("DEVICEMODE: HARDWARE DIAGNOSE", __FILENAME__, __LINE__);
             this->APP_HAL.OEN.set();
-            this->APP_HAL.LD1_DEVICE_STATE.blinkContinious(2, 150, 1000);
-            this->beep(2, 50);
+            if(IS_BEEP_ALLOWED)
+            {
+               this->beep(2, 50);
+            }
+            else
+            {
+               //Startmelodie
+            }
             break;
 
          case APP_MODE__SIMULATION:
             //OEN an wie in RUN, die virtuellen Karten schalten nichts
             this->printLog("DEVICEMODE: SIMULATION", __FILENAME__, __LINE__);
             this->APP_HAL.OEN.set();
-            this->APP_HAL.LD1_DEVICE_STATE.fade(1500, 1500);
-            this->APP_HAL.BUZZER.blinkOnce(1, 50);
+            if(IS_BEEP_ALLOWED)
+            {
+               this->beep(1, 50);
+            }
+            else
+            {
+               //Startmelodie
+            }
             break;
       }      
       this->printDeviceMode();

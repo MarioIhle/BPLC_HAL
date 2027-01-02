@@ -43,7 +43,7 @@ bool HAL_MCU11_revA::init(const e_EC_ADDR_t ADDR)
     pinMode(this->PIN.LD2, OUTPUT);
     pinMode(this->PIN.LD3, OUTPUT);    
     //P_BUZZER
-    pinMode(this->PIN.BUZZER, OUTPUT);
+    mcu11Buzzer_begin(this->PIN.BUZZER);
     //p_oen
     pinMode(this->PIN.OEN, OUTPUT);
     //INT
@@ -142,7 +142,8 @@ void HAL_MCU11_revA::tick(const bool READ_INPUTS)
         //BUZZER
         if(this->p_buzzer->newDataAvailable())
         {
-            analogWrite(this->PIN.BUZZER, this->p_buzzer->getHalData().analogIoData.value);
+            const u_HAL_DATA_t BUZZER_DATA = this->p_buzzer->getHalData();
+            mcu11Buzzer_write((uint8_t)BUZZER_DATA.analogIoData.value, BUZZER_DATA.analogIoData.frequency_hz);
         }
         //p_ld1
         if(this->p_ld1->newDataAvailable())

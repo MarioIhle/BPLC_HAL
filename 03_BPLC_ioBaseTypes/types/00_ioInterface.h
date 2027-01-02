@@ -26,6 +26,7 @@ typedef union
     struct         
     {
         uint32_t value;
+        uint16_t frequency_hz;  ///< Nur Buzzer der MCU11, 0 = Standardfrequenz
     }analogIoData;
 
     struct         

@@ -678,6 +678,23 @@ void BPLC_extensionCardManager::enableECDebugOutput()
     }
 }
 /**
+ * @brief  Zaehlt die angelegten Erweiterungskarten dieses ECM, die MCU11 zaehlt nicht mit.
+ * @return Anzahl Karten.
+ */
+uint8_t BPLC_extensionCardManager::getExtensionCardCount()
+{
+    uint8_t         cardCount   = 0;
+    extensionCard*  p_card      = this->p_firstExtensionCard;
+
+    while(nullptr != p_card)
+    {
+        //Die MCU11-Typen stehen in e_EC_TYPE_t vor allen Erweiterungskarten
+        cardCount = (uint8_t)(cardCount + ((EC__MCU11revC < p_card->getCardType()) ? 1 : 0));
+        p_card    = p_card->getNext();
+    }
+    return cardCount;
+}
+/**
  * @brief  Gibt alle Karten dieses ECM maschinenlesbar aus, je Karte eine Zeile
  *         "#EC <Karte> <Adr> <ECM> <Fehleranzahl>". Die Adresse beginnt wie auf der Karte bei 1.
  */

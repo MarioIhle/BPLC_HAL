@@ -295,6 +295,7 @@ void BPLC::applyHmiEditValue(const eHmiPage_t PAGE, const uint8_t ROW)
     else if(HMI_PAGE_VDIP == PAGE)
     {
         this->setVDip((e_V_DIP_t)ROW, (int16_t)VALUE);
+        this->playConfirmTones();
     }
     else
     {
@@ -398,7 +399,8 @@ void BPLC::fillStatusPage(sOledScreen_t* const cp_screen)
     const bool      IS_MODE_VALID   = ((0 <= SHOWN_MODE) && (APP_MODE__COUNT > SHOWN_MODE));
     const bool      IS_NODE_DEFINED = (nullptr != this->APP_COM.p_comNode);
 
-    snprintf(cp_screen->arrTitle, sizeof(cp_screen->arrTitle), "STATUS");
+    const bool      HAS_NAME        = ('\0' != this->APP_APP.arrDeviceName[0]);
+    snprintf(cp_screen->arrTitle, sizeof(cp_screen->arrTitle), "%s", HAS_NAME ? this->APP_APP.arrDeviceName : "STATUS");
     snprintf(cp_screen->arrInfo, sizeof(cp_screen->arrInfo), "ADR %u", this->APP_APP.settings.device.communication.deviceAddress);
     const bool      IS_BACK_SHOWN   = (cp_screen->isEditing && (HMI_MODE_BACK == SHOWN_MODE));
     snprintf(cp_screen->arrHeadline, sizeof(cp_screen->arrHeadline), "%s", IS_BACK_SHOWN ? HMI_BACK_TEXT : (IS_MODE_VALID ? this_arrModeTexts[SHOWN_MODE] : "?"));

@@ -135,7 +135,7 @@ footer { color: var(--muted); font-size: .82rem; border-top: 1px solid var(--lin
   <h1>BPLC_HAL</h1>
   <p>Gemeinsame Bibliothek aller BertaNet-Knoten. Sie bringt den Applikationsrahmen <code>BPLC</code> mit Zustandsmaschine, Safe State, Watchdog, Onboard-Display und seriellem Controlpanel mit. Dazu kommen die Hardware-Abstraktion für die ESP32-Steuerung MCU11 und ihre I²C-Erweiterungskarten. Ein Knotenprojekt legt nur IO-Objekte und Ports an, ordnet sie Kartenkanälen und dem Bus zu und schreibt seine Logik in <code>loop()</code>.</p>
   <div class="specs">
-    <div class="spec"><span class="label">Version</span><b>2.9.0</b></div>
+    <div class="spec"><span class="label">Version</span><b>2.9.1</b></div>
     <div class="spec"><span class="label">Plattform</span><b>ESP32 · MCU11 revA/B/C</b></div>
     <div class="spec"><span class="label">Framework</span><b>Arduino · espressif32</b></div>
     <div class="spec"><span class="label">Abhängigkeiten</span><b>BertaNetPorts 7de95d0 · Standartlibs</b></div>
@@ -224,7 +224,9 @@ void loop()
         <tr><td><code>03_BPLC_ioBaseTypes</code></td><td>IO-Objekte der Applikation (<code>types/*.h</code>), Kanaltabelle der Karten</td><td><code>IO_Interface</code>, <code>u_HAL_DATA_t</code>, <code>BPLC_channelMap</code></td></tr>
         <tr><td><code>04_BPLC_logPrint</code></td><td>Einheitliche Logausgaben auf Serial (Log, Fehler gesetzt/zurückgesetzt, Reset-Grund, RAM)</td><td><code>BPLC_logPrint</code></td></tr>
         <tr><td><code>05_BPLC_extensionCardManager</code></td><td>Liste der Karten, eigener Task, Interrupt-gesteuertes Lesen der Eingangskarten</td><td><code>BPLC_extensionCardManager</code>, <code>e_EC_TYPE_t</code></td></tr>
-        <tr><td><code>07_BPLC_hmi</code></td><td>Menülogik und Projektwerte des Onboard-HMI, ohne Hardwarezugriff</td><td><code>sHmiMenu_t</code>, <code>sHmiValueRow_t</code></td></tr>
+        <tr><td><code>07_BPLC_hmi</code></td><td>Menülogik, Projektwerte und Tonfolgen des Onboard-HMI, ohne Hardwarezugriff</td><td><code>sHmiMenu_t</code>, <code>sHmiValueRow_t</code>, <code>sHmiTone_t</code></td></tr>
+        <tr><td><code>08_BPLC_deviceName</code></td><td>Prüft den Gerätenamen aus <code>#NAME</code></td><td><code>eDeviceNameResult_t</code></td></tr>
+        <tr><td><code>09_BPLC_startup</code></td><td>Ablauf der Startanzeige</td><td><code>sStartupCheck_t</code></td></tr>
         <tr class="group"><td colspan="3">Kartenschnittstelle</td></tr>
         <tr><td><code>10_HAL_interface</code></td><td>Gemeinsame Schnittstelle aller Karten-HALs</td><td><code>halInterface</code>, <code>e_EC_ADDR_t</code>, <code>e_EC_CHANNEL_t</code>, <code>e_EC_COMMAND_t</code></td></tr>
         <tr><td><code>10_BPLC_I2C_Node</code></td><td>Eigenes I²C-Rahmenprotokoll für Karten mit eigenem Prozessor (MOT11, NANO11), max. 32 Byte je Rahmen</td><td><code>I2C_BPLC_Master</code>, <code>I2C_BPLC_Slave</code></td></tr>
@@ -255,7 +257,7 @@ void loop()
       <h3>Zustände</h3>
       <dl class="kv">
         <dt>INIT</dt><dd>Wartet 500 ms. Jeder Aufruf von <code>mapIoObjectToExtensionCardChannel()</code> oder <code>mapPortToNetwork()</code> startet die Wartezeit neu, erst dann folgt <code>RUN</code>. In INIT prüft der BPLC-Takt nur diese Wartezeit. Fehlererkennung, Controlpanel und OLED laufen erst ab RUN, STOP oder SAFE_STATE. Kartentask und Bus-Task laufen schon.</dd>
-        <dt>RUN</dt><dd>OEN an, LD1 pulsiert (500/500 ms), ein kurzer Piep. <code>runUserApp()</code> ist wahr.</dd>
+        <dt>RUN</dt><dd>OEN an, LD1 pulsiert (500/500 ms), ein kurzer Piep (beim Start stattdessen die Startmelodie). <code>runUserApp()</code> ist wahr.</dd>
         <dt>STOP</dt><dd>OEN aus, LD1 blinkt 500/500 ms, ein Piep von 500 ms. Applikation steht.</dd>
         <dt>SAFE_STATE</dt><dd>OEN aus, LD1 blinkt schnell (100/100 ms), LD3 blinkt den Fehlercode (Anzahl Blinks, 500 ms, 1500 ms Pause), Buzzer 3× alle 30 s.</dd>
       </dl>
@@ -392,7 +394,7 @@ void loop()
         <table>
           <thead><tr><th>Seite</th><th>Inhalt</th><th>Wirkung</th></tr></thead>
           <tbody>
-            <tr><td><code>STATUS</code></td><td>Betriebsart, Adresse, Netz, Fehlerzahl</td><td>Drücken ändert die Betriebsart: Zurück, STOP, RUN, SAFE STATE. Geht auch aus dem Safe State heraus.</td></tr>
+            <tr><td><code>STATUS</code></td><td>in der Kopfzeile der Gerätename, falls gesetzt; Betriebsart, Adresse, Netz, Fehlerzahl</td><td>Drücken ändert die Betriebsart: Zurück, STOP, RUN, SAFE STATE. Geht auch aus dem Safe State heraus.</td></tr>
             <tr><td><code>WERTE</code></td><td>bis zu 8 Projektwerte, 4 gleichzeitig sichtbar</td><td>nur sichtbar, wenn das Projekt Werte setzt (<code>setHmiValue()</code>, <code>setHmiText()</code>). Nach 10 s ohne Auffrischung steht dort <code>---</code>.</td></tr>
             <tr><td><code>NETZWERK</code></td><td>Rolle, Adresse, Status</td><td>am Master zusätzlich alle bekannten Slaves mit Zustand und verpassten Polls, oben rechts verbunden/bekannt</td></tr>
             <tr><td><code>FEHLER</code></td><td>Code, Modul, Alter und Klartext</td><td>Drücken öffnet die Liste, Drücken auf einem Fehler setzt alle Fehler zurück</td></tr>
@@ -409,7 +411,16 @@ void loop()
         <dt>LD1</dt><dd>Zustand: pulsiert = RUN, blinkt 500 ms = STOP, blinkt 100 ms = Safe State</dd>
         <dt>LD2</dt><dd>Bus: pulsiert = verbunden; 100/100 ms = nicht verfügbar; 50/50 ms = Anmelden oder Resync; 100/1000 ms = Debugmodus</dd>
         <dt>LD3</dt><dd>Im Safe State blinkt sie den Fehlercode. Ist die Fehlererkennung abgeschaltet, blinkt sie 3× schnell.</dd>
-        <dt>Buzzer</dt><dd>PWM-Wert 150, abschaltbar. Piept bei jedem Controlpanel-Befehl.</dd>
+        <dt>Buzzer</dt><dd>Passiv, PWM-Wert 150, 1000 Hz, abschaltbar. Piept bei Controlpanel-Befehlen, nicht bei zyklischen Abfragen. Gespeicherte Einstellungen, Gerätename und im Menü geänderte vDIP-Werte bestätigt ein Zweiklang (1568/2093 Hz, ab 2.9.1). Drei steigende Töne melden eine neue Busverbindung, drei fallende eine verlorene: am Master je Slave, am Slave zum Master (ab 2.9.1, nicht während der Startanzeige). Eigener PWM-Kanal 0, daher sind Tonhöhen möglich.</dd>
+      </dl>
+      <h3>Startanzeige (ab 2.9.1)</h3>
+      <p>Nach dem Einschalten zeigt das OLED vier Module, jedes meldet sich mit einem Ton. Der Start wird dadurch nicht verzögert, ein Druck auf den Encoder beendet die Anzeige.</p>
+      <dl class="kv">
+        <dt>HAL</dt><dd>1047 Hz. Ohne gültigen MCU-Typ bleiben Buzzer und Display stumm und dunkel.</dd>
+        <dt>Karten</dt><dd>1319 Hz, alle Karten ohne Fehler. <code>keine</code>: keine Karte zugeordnet, ohne Ton.</dd>
+        <dt>COM</dt><dd>1568 Hz, mit dem Bus verbunden. <code>kein Bus</code> nach 10 s, <code>aus</code> bei Adresse 0.</dd>
+        <dt>APP</dt><dd>2093 Hz, Projektlogik läuft. <code>steht</code> ohne Ton, <code>FEHLER</code> im Safe State.</dd>
+        <dt>Fehler</dt><dd>langer, tiefer Ton (400 Hz) an der Stelle des Moduls</dd>
       </dl>
     </div>
   </div>
@@ -435,6 +446,8 @@ void loop()
         <tr><td class="num">24 07 00 25</td><td>Buzzer on/off</td><td>Buzzer umschalten</td><td>ja</td></tr>
         <tr><td class="num">24 08 00 25</td><td>Beep on encoder input</td><td>Piepen beim Drehen umschalten</td><td>ja</td></tr>
         <tr><td class="num">24 09 00 25</td><td>Get RAM usage</td><td>Heap, Sketch, Flash, PSRAM</td><td>–</td></tr>
+        <tr><td class="num">24 0F 00 25</td><td>Identify (ab 2.9.1)</td><td>LD1 blinkt 5×, 5× Zweiklang bei aktivem Buzzer, OLED zeigt 5 s <code>HIER!</code> mit Name und Adresse</td><td>–</td></tr>
+        <tr><td class="num"><code>#NAME Text</code></td><td>Gerätename (ab 2.9.1)</td><td>Textzeile mit Zeilenende, höchstens 13 ASCII-Zeichen, ohne Text wird der Name gelöscht. Antwort <code>#NAME OK …</code> oder <code>#NAME ERR …</code></td><td>ja</td></tr>
         <tr><td class="num">24 0A 00 25</td><td>Disable error detection</td><td>Fehlererkennung aus, alle Fehler gelöscht (bis zum Neustart)</td><td>–</td></tr>
         <tr class="group"><td colspan="4">Applikation</td></tr>
         <tr><td class="num">24 10 00 25</td><td>Stop</td><td>Zustand STOP</td><td>–</td></tr>
@@ -472,6 +485,8 @@ void loop()
       </tbody>
     </table>
   </div>
+  <div class="note"><b>Gerätename:</b> liegt unter dem eigenen Schlüssel <code>deviceName</code>, damit sich Größe und CRC von <code>deviceSettings</code> nicht ändern. „Reset all settings“ löscht ihn mit.</div>
+  <div class="note"><b>Einstellungsdatei:</b> <code>tools/bplcConfig.html</code> speichert und lädt im Reiter „Gerät“ eine Textdatei mit Zeilen <code>schluessel=wert</code>: <code>name</code>, <code>mcu</code> (z. B. <code>MCU11revC</code>), <code>adresse</code> (0–253), <code>buzzer</code>, <code>encoderTon</code>, <code>encoderInvertiert</code>, <code>netzUeberwachen</code> (je 0 oder 1). <code>#</code> leitet Kommentare ein, fehlende Zeilen bleiben in der MCU unverändert. Startbetriebsart und Karten-Debug sind nicht enthalten.</div>
   <div class="note"><b>Behoben in 2.7.1:</b> <code>saveDeviceSettings()</code> ruft kein <code>end()</code> mehr auf. <code>setupParameterFlash()</code> öffnet den NVS-Namespace nur einmal; bis 2.7.0 schloss das erste Speichern ihn, sodass jedes weitere Speichern in derselben Sitzung (z. B. ein „Define MCU“ direkt nach dem ersten Start einer neuen Version) verloren ging.</div>
 </section>
 
@@ -670,7 +685,7 @@ void loop()
 </section>
 
 <footer>
-  <span>Stand 28.12.2026 · BPLC_HAL 2.9.0</span>
+  <span>Stand 02.01.2027 · BPLC_HAL 2.9.1</span>
   <span>Quellen: <code>library.json</code>, <code>Doku/tasks.txt</code>, <code>00_BPLC_applikation/*</code>, <code>01_BPLC_errorManager/*</code>, <code>02_BPLC_controlInterface/*</code> (inkl. <code>SystemControl.ptp</code>), <code>03_BPLC_ioBaseTypes/*</code> und <code>types/*.h</code>, <code>04_BPLC_logPrint/*</code>, <code>05_BPLC_extensionCardManager/*</code>, <code>10_BPLC_I2C_Node/*</code>, <code>10_HAL_interface/HAL_interface.h</code>, <code>11_HAL_MCU11/*</code> bis <code>19_HAL_NANO11/*</code>, <code>scripts/generate_build_metadata.py</code>, <code>git log</code>; Beispiel aus <code>BertaSchaltschrank230V/src/main.cpp</code> und <code>platformio.ini</code></span>
 </footer>
 </div>

@@ -148,8 +148,13 @@ void BPLC::tickHardware()
 }
 void BPLC::beep(const uint8_t BEEPS, const int BEEP_INTERVAL)
 {
-   if(this->APP_APP.settings.device.application.f_useBuzzer)
+   //Eine laufende Tonfolge hat Vorrang
+   if(this->APP_APP.settings.device.application.f_useBuzzer && (!this->APP_SIGNAL.tonePlayer.isActive))
    {
       this->APP_HAL.BUZZER.blinkOnce(BEEPS, BEEP_INTERVAL); 
-   }   
+   }
+   else
+   {
+      //Buzzer abgeschaltet oder belegt
+   }
 }

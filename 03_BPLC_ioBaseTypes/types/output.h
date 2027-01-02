@@ -57,6 +57,8 @@ class output: public IO_Interface, private blink
 
 		this->mode = OUTPUTMODE__INIT;
 	}  
+	//Tonhoehe des Buzzers, gilt mit dem naechsten Wert. 0 = Standardfrequenz
+	void setFrequency(const uint16_t FREQUENCY_HZ){this->frequency_hz = FREQUENCY_HZ;}
 	//Setzt den maximalen Wert des Ausgangs
     void setOnValue(const uint8_t VALUE){this->setting.onValue = VALUE;}
     //Applikation Handling
@@ -175,6 +177,8 @@ class output: public IO_Interface, private blink
 			break;
 
 			case OUTPUTMODE__FADE:
+				//Sonst gilt dasselbe Blinken spaeter als schon erledigt
+				this->resetBlink();
 				//fadeIn	
 				if(this->fadeSettings.to_fade.checkAndReset())
 				{			
@@ -220,6 +224,7 @@ class output: public IO_Interface, private blink
 		u_HAL_DATA_t DATA;
 		memset(&DATA, 0, sizeof(DATA));
 		DATA.analogIoData.value 	= this->value;	
+		DATA.analogIoData.frequency_hz = this->frequency_hz;
 		this->f_newDataAvailable 	= false;
 		return DATA;
 	}
@@ -295,6 +300,7 @@ class output: public IO_Interface, private blink
 	}
     e_outputMode_t	    mode;           //Aktueller Modus
     uint8_t             value;  	    //Aktueller Wert
+    uint16_t            frequency_hz = 0;   ///< Nur Buzzer der MCU11, 0 = Standardfrequenz
 
     struct 
     {

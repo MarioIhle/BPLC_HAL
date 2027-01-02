@@ -19,6 +19,7 @@
  *          - IO-Stream (Kommando 0x16): alle IO_STREAM_INTERVAL_MS_50 nur geaenderte Kanaele als "#IOC ...",
  *            endet ohne Host nach HOST_LOST_TIMEOUT_MS_5000
  *          - "#DIAG OK <Zeile>" / "#DIAG ERR <Grund> <Zeile>"
+ *          - "#NAME OK <Text>" / "#NAME ERR <Grund>" auf "#NAME <Text>" (Geraetename, siehe deviceName.h)
  *          - Fehlerliste (Kommando 0x0D): "#ERR <Code> <Zeit_ms> <Datei> <Zeile> <Text>", Abschluss "#ERR END"
  *          - Tasklaufzeiten (Kommando 0x0E): "#TASK <Name> <Kern|-> <Prio> <Durchlaeufe> <Mittel_us> <Max_us> <StackFrei_Byte>",
  *            Werte seit der letzten Abfrage, Abschluss "#TASK END"
@@ -280,6 +281,10 @@ void BPLC::handleHostLine(const String LINE)
         {
             Serial.print("#DIAG ERR " + String(diagnoseLogic_getWriteResultName(writeResult)) + " " + LINE + "\r\n");
         }
+    }
+    else if(deviceName_isNameLine(LINE.c_str()))
+    {
+        this->handleNameLine(LINE);
     }
     else
     {

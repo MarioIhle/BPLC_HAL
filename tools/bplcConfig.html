@@ -12,6 +12,7 @@
                "#MODE <Betriebsart> <REAL|VIRTUAL> [<Startbetriebsart>]" (Startbetriebsart ab BPLC_HAL 2.8.1),
                "#ERR <Code> <Zeit_ms> <Datei> <Zeile> <Text>" / "#ERR END" (Fehlerliste, Key 0x0D),
                "#NET <MASTER|SLAVE|OFF> <Adr> <Zustand>", "#NODE <Adr> <Zustand> <OhneAntwort>" / "#NODE END" (Key 0x24)
+               "#NAME OK <Name>" / "#NAME ERR <Grund>" auf "#NAME <Name>" (Gerätename im Flash, ab 2.9.1)
                "#TASK <Name> <Kern|-> <Prio> <Durchlaeufe> <Mittel_us> <Max_us> <StackFrei>" / "#TASK END" (Key 0x0E, ab 2.8.3)
 
     Start: Datei in Chrome oder Edge oeffnen (Firefox kennt kein Web Serial).
@@ -1151,7 +1152,7 @@ const COLUMN_COLORS = ["#1f6feb", "#d9731a", "#11908f", "#b3369b", "#6f8a12", "#
 const KEY = {
     GET_ERRORS: 0x00, RESET_ERRORS: 0x01, GET_SETTINGS: 0x02, RESET_SETTINGS: 0x03, SOFT_RESET: 0x05,
     INVERT_ENCODER: 0x06, BUZZER: 0x07, BEEP_ENCODER: 0x08, RAM: 0x09, DISABLE_ERRORS: 0x0A,
-    GET_CARDS: 0x0B, GET_IO: 0x0C, GET_ERROR_LIST: 0x0D, GET_TASK_LOAD: 0x0E,
+    GET_CARDS: 0x0B, GET_IO: 0x0C, GET_ERROR_LIST: 0x0D, GET_TASK_LOAD: 0x0E, IDENTIFY: 0x0F,
     STOP: 0x10, RUN: 0x11, DIAGNOSE: 0x12, SIMULATION: 0x13, GET_MODE: 0x15, IO_STREAM: 0x16,
     SET_ADDRESS: 0x20, NET_DEBUG: 0x21, RESET_NODES: 0x22, OBSERVE: 0x23, GET_NODES: 0x24,
     EC_DEBUG: 0x29, DEFINE_MCU: 0x30,
@@ -1225,6 +1226,27 @@ const MCU_TYPES = [
 ];
 /** Wert von "MCU:" in den Einstellungen ist e_EC_TYPE_t */
 const MCU_ENUM_NAMES = { 0: "nicht definiert", 1: "MCU11revA", 2: "MCU11revB", 3: "MCU11revC" };
+
+const DEVICE_NAME_MAX_13 = 13;              // Passt in die Kopfzeile des OLED
+const NAME_ERRORS = { TOO_LONG: "höchstens 13 Zeichen", INVALID_CHAR: "nur ASCII-Zeichen", FLASH_FAILED: "Flash nicht beschreibbar" };
+const COMMAND_GAP_MS = 200;                 // Abstand beim Uebertragen, die MCU speichert nach jedem Kommando im Flash
+const REBOOT_WAIT_MS = 5000;                // So lange auf den Neustart nach MCU-Typ oder Adresse warten
+const SETTINGS_AFTER_BOOT_MS = 12000;
+
+const isFlagText = value => /^[01]$/.test(value);
+/** Einstellungsdatei; MCU-Typ und Adresse zuletzt, beide koennen einen Neustart ausloesen */
+const SETTINGS_FILE_ENTRIES = [
+    { key: "buzzer", label: "Buzzer", toggle: KEY.BUZZER, read: info => info.buzzer, isValid: isFlagText },
+    { key: "encoderTon", label: "Ton bei Encoder", toggle: KEY.BEEP_ENCODER, read: info => info.encoderBeep, isValid: isFlagText },
+    { key: "encoderInvertiert", label: "Encoder invertiert", toggle: KEY.INVERT_ENCODER, read: info => info.encoderInverted, isValid: isFlagText },
+    { key: "netzUeberwachen", label: "Netzverbindung überwachen", toggle: KEY.OBSERVE, read: info => info.observe, isValid: isFlagText },
+    { key: "name", label: "Name", read: info => info.deviceName, isValid: value => isDeviceNameValid(value) },
+    { key: "mcu", label: "MCU-Typ", isReboot: true,
+      read: info => (MCU_TYPES.find(type => type.label === MCU_ENUM_NAMES[info.mcu]) || {}).label,
+      isValid: value => MCU_TYPES.some(type => type.label === value) },
+    { key: "adresse", label: "Netzwerkadresse", isReboot: true, read: info => info.address,
+      isValid: value => (/^(0|[1-9]\d{0,2})$/.test(value) && (NETWORK_ADDRESS_MAX >= Number(value))) },
+];
 /** Anzeige der MCU11-Kanaele (Kanal = MCU_CHANNEL__* + 1); Encoder und INT-Zaehler werden nicht gezeigt */
 const MCU_INDICATORS = [
     { channel: 5, label: "Device", kind: "led", color: "orange", title: "LD1: Betriebsart" },
@@ -1323,6 +1345,96 @@ function clamp01(value)
 function baseCardName(type)
 {
     return type.replace(/rev[A-Z]$/, "");
+}
+
+/** Umlaute umschreiben: Name und Display der MCU kennen nur ASCII */
+function toDeviceName(text)
+{
+    const REPLACEMENTS = { "ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue" };
+    return text.trim().replace(/[äöüßÄÖÜ]/g, character => REPLACEMENTS[character]);
+}
+
+function isDeviceNameValid(name)
+{
+    return (/^[\x20-\x7E]*$/.test(name) && (DEVICE_NAME_MAX_13 >= name.length));
+}
+
+/** Inhalt der Einstellungsdatei aus den gelesenen Einstellungen, unbekannte Werte entfallen */
+function buildSettingsText(info)
+{
+    const lines = ["# BPLC Einstellungen, BPLC_HAL " + (info.hal || info.halSaved || "?")];
+    for(const entry of SETTINGS_FILE_ENTRIES)
+    {
+        const value = entry.read(info);
+        if(undefined !== value)
+        {
+            lines.push(entry.key + "=" + value);
+        }
+    }
+    return lines.join("\r\n") + "\r\n";
+}
+
+/** Liest eine Einstellungsdatei: {values: Map(key -> Wert), errors: [Text]}, bei Fehlern nichts uebertragen */
+function parseSettingsText(text)
+{
+    const values = new Map();
+    const errors = [];
+    text.replace(/^\uFEFF/, "").split(/\r?\n/).forEach((rawLine, lineIndex) =>
+    {
+        const line = rawLine.trim();
+        const match = /^(\w+)\s*=\s*(.*)$/.exec(line);
+        const entry = match ? SETTINGS_FILE_ENTRIES.find(candidate => candidate.key === match[1]) : undefined;
+        const prefix = "Zeile " + (lineIndex + 1) + ": ";
+        if((!line) || line.startsWith("#"))
+        {
+            // Leerzeile oder Kommentar
+        }
+        else if(!entry)
+        {
+            errors.push(prefix + "unbekannt: " + line);
+        }
+        else if(values.has(entry.key))
+        {
+            errors.push(prefix + entry.key + " steht doppelt in der Datei");
+        }
+        else
+        {
+            const value = ("name" === entry.key) ? toDeviceName(match[2]) : match[2];
+            if(entry.isValid(value))
+            {
+                values.set(entry.key, value);
+            }
+            else
+            {
+                errors.push(prefix + entry.key + ": ungültiger Wert \"" + match[2] + "\"");
+            }
+        }
+    });
+    if((0 === values.size) && (0 === errors.length))
+    {
+        errors.push("Die Datei enthält keine Einstellungen");
+    }
+    return { values: values, errors: errors };
+}
+
+/** Abweichungen der MCU von der Datei, in Sendereihenfolge: [{entry, from, to}] */
+function diffSettings(values, info)
+{
+    return SETTINGS_FILE_ENTRIES
+        .filter(entry => values.has(entry.key) && (entry.read(info) !== values.get(entry.key)))
+        .map(entry => ({ entry: entry, from: entry.read(info), to: values.get(entry.key) }));
+}
+
+function downloadText(text, fileName)
+{
+    const link = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: fileName });
+    link.click();
+    URL.revokeObjectURL(link.href);
+}
+
+function wait(time_ms)
+{
+    return new Promise(resolve => setTimeout(resolve, time_ms));
 }
 
 /** Farbfamilie eines Kartentyps */
@@ -1468,6 +1580,11 @@ class McuPanel
         this.bootTimer = null;
         this.pollTimer = null;
         this.buzzer = new BuzzerSound();
+        this.isNameEdited = false;      // Name im Feld geaendert, aber nicht in der MCU gespeichert
+        this.settingsWaiters = [];      // Warten auf die letzte Zeile der Einstellungen
+        this.bootCount = 0;
+        this.fileValues = null;         // Geladene Einstellungsdatei
+        this.isTransferring = false;
         this.resetDeviceState();
         this.buildDom();
         this.selectTab(this.cfg.tab);
@@ -1490,7 +1607,7 @@ class McuPanel
         this.mode = null;
         this.cardSource = null;
         this.bootMode = null;           // Startbetriebsart aus "#MODE" (ab 2.8.1), null = unbekannt
-        this.caps = { cards: true, io: true, mode: true, stream: true, errorList: true, nodes: true, tasks: true };
+        this.caps = { cards: true, io: true, mode: true, stream: true, errorList: true, nodes: true, tasks: true, name: true };
         this.errors = null;             // [{code, time, file, line, text}] aus "#ERR", null = noch nicht gelesen
         this.errorsPending = null;
         this.errorPollAt = 0;
@@ -1518,8 +1635,21 @@ class McuPanel
         // Kopf
         this.colorInput = el("input", { type: "color", className: "swatch", value: this.cfg.color, title: "Spaltenfarbe" });
         this.colorInput.addEventListener("input", () => { this.cfg.color = this.colorInput.value; this.applyColor(); saveStore(); });
-        this.nameInput = el("input", { type: "text", className: "mcu-name", value: this.cfg.name, placeholder: "Name, z. B. Aggregat" });
-        this.nameInput.addEventListener("change", () => { this.cfg.name = this.nameInput.value.trim(); saveStore(); });
+        this.nameInput = el("input", { type: "text", className: "mcu-name", value: this.cfg.name, placeholder: "Name, z. B. Aggregat",
+                                          maxLength: DEVICE_NAME_MAX_13, title: "Höchstens 13 Zeichen, so viel passt auf das OLED" });
+        this.nameInput.addEventListener("input", () => { this.isNameEdited = true; this.renderName(); });
+        this.nameInput.addEventListener("change", () =>
+        {
+            this.nameInput.value = toDeviceName(this.nameInput.value);
+            this.cfg.name = this.nameInput.value;
+            saveStore();
+            this.renderName();
+        });
+        this.btnSaveName = el("button", { textContent: "In MCU speichern", title: "#NAME, speichert den Namen im Flash. Leer löscht ihn." });
+        this.btnSaveName.addEventListener("click", () => this.saveName());
+        this.btnIdentify = el("button", { textContent: "Identifizieren", title: "Key 0x0F: LD1 blinkt 5x, der Buzzer spielt 5x einen Zweiklang (wenn aktiv), das OLED zeigt HIER!" });
+        this.btnIdentify.addEventListener("click", () => this.sendCommand(KEY.IDENTIFY, 0, "Identifizieren"));
+        this.nameHint = el("div", { className: "hint", hidden: true });
         const btnRemove = el("button", { textContent: "\u2715", title: "Spalte entfernen" });
         btnRemove.addEventListener("click", () => removePanel(this));
 
@@ -1540,9 +1670,10 @@ class McuPanel
         this.chkSelected.addEventListener("change", () => { this.cfg.selected = this.chkSelected.checked; saveStore(); });
 
         const head = el("div", { className: "mcu-head" }, [
-            el("div", { className: "row" }, [this.colorInput, this.nameInput, btnRemove]),
+            el("div", { className: "row" }, [this.colorInput, this.nameInput, this.btnSaveName, btnRemove]),
+            this.nameHint,
             el("div", { className: "row port-row" }, [this.dot, this.portText, this.badgeAddr, this.badgeMcu]),
-            el("div", { className: "row" }, [this.btnPort, this.baudSelect, this.btnConnect, el("span", { className: "spacer" }),
+            el("div", { className: "row" }, [this.btnPort, this.baudSelect, this.btnConnect, this.btnIdentify, el("span", { className: "spacer" }),
                 el("label", { className: "check", title: "Bei \"An markierte MCUs\" mitsenden" }, [this.chkSelected, "Mehrfach"])]),
         ]);
 
@@ -1675,6 +1806,14 @@ class McuPanel
         const btnRam = el("button", { textContent: "RAM lesen", title: "Key 0x09" });
         btnRam.addEventListener("click", () => this.sendCommand(KEY.RAM, 0, "RAM lesen"));
         this.commandButtons.push(btnRefresh, btnRam);
+        const btnSaveFile = el("button", { textContent: "Als Datei speichern", title: "Liest die Einstellungen und speichert sie als .txt" });
+        btnSaveFile.addEventListener("click", () => this.saveSettingsFile());
+        this.fileInput = el("input", { type: "file", accept: ".txt,text/plain", hidden: true });
+        this.fileInput.addEventListener("change", () => this.onSettingsFileChosen());
+        const btnLoadFile = el("button", { textContent: "Datei laden\u2026", title: "Zeigt zuerst die Unterschiede, übertragen wird noch nichts" });
+        btnLoadFile.addEventListener("click", () => this.fileInput.click());
+        this.commandButtons.push(btnSaveFile, btnLoadFile);
+        this.fileResult = el("div", {});
         this.taskTable = el("div", { className: "node-table" });
         this.taskHint = el("span", { className: "hint" });
         return el("div", { className: "pane" }, [
@@ -1682,6 +1821,8 @@ class McuPanel
             el("h4", { className: "section-title", textContent: "Gerät" }), this.infoList,
             el("h4", { className: "section-title", textContent: "Tasks" }), this.taskHint, this.taskTable,
             el("h4", { className: "section-title", textContent: "Einstellungen" }), toggles,
+            el("h4", { className: "section-title", textContent: "Einstellungen als Datei" }),
+            el("div", { className: "row toolbar" }, [btnSaveFile, btnLoadFile, this.fileInput]), this.fileResult,
         ]);
     }
 
@@ -1826,6 +1967,9 @@ class McuPanel
                 this.cfg.wasConnected = true;
                 saveStore();
                 this.resetDeviceState();
+                // Am Port kann jetzt eine andere MCU haengen
+                this.isNameEdited = false;
+                this.clearSettingsFile();
                 this.renderInfo();
                 this.renderMode();
                 this.renderIo();
@@ -2089,6 +2233,247 @@ class McuPanel
     {
         const type = MCU_TYPES.find(entry => String(entry.payload) === this.mcuSelect.value);
         this.sendCommand(KEY.DEFINE_MCU, type.payload, "MCU " + type.label);
+    }
+
+    // ----- Geraetename ------------------------------------------------------------------
+    saveName()
+    {
+        const name = toDeviceName(this.nameInput.value);
+        if(isDeviceNameValid(name))
+        {
+            this.sendText(name ? ("#NAME " + name) : "#NAME");
+        }
+        else
+        {
+            this.sys("Name nicht gespeichert: höchstens " + DEVICE_NAME_MAX_13 + " ASCII-Zeichen", "err");
+        }
+    }
+
+    /** Name aus der MCU uebernehmen, eine ungespeicherte Eingabe bleibt stehen */
+    onDeviceName(name)
+    {
+        this.info.deviceName = name;
+        this.caps.name = true;
+        if(name && (!this.isNameEdited))
+        {
+            this.cfg.name = name;
+            this.nameInput.value = name;
+            saveStore();
+        }
+        this.renderName();
+    }
+
+    renderName()
+    {
+        const stored = this.info.deviceName;
+        const isKnown = (this.isConnected && (undefined !== stored));
+        const isDifferent = (isKnown && (toDeviceName(this.nameInput.value) !== stored));
+        let hint = "";
+        if(this.isConnected && (!this.caps.name))
+        {
+            hint = "Name nur im Browser: Speichern in der MCU und Identifizieren brauchen BPLC_HAL 2.9.1.";
+        }
+        else if(isDifferent)
+        {
+            hint = stored ? ("Nicht gespeichert, in der MCU steht \"" + stored + "\".") : "Name ist nicht in der MCU gespeichert.";
+        }
+        else
+        {
+            // Gespeichert oder noch nicht gelesen
+        }
+        this.nameHint.textContent = hint;
+        this.nameHint.hidden = (!hint);
+        this.btnSaveName.disabled = (!isDifferent);
+        this.btnIdentify.disabled = ((!this.isConnected) || (!this.caps.name));
+    }
+
+    // ----- Einstellungsdatei ------------------------------------------------------------
+    /** Wartet auf die naechste vollstaendige Ausgabe der Einstellungen */
+    waitForSettings(timeout_ms)
+    {
+        return new Promise(resolve =>
+        {
+            const timer = setTimeout(() => resolve(false), timeout_ms);
+            this.settingsWaiters.push(() => { clearTimeout(timer); resolve(true); });
+        });
+    }
+
+    readSettings()
+    {
+        const answer = this.waitForSettings(REQUEST_TIMEOUT_MS);
+        this.requestOverview(false);
+        return answer;
+    }
+
+    async saveSettingsFile()
+    {
+        if(await this.readSettings())
+        {
+            const now = new Date();
+            const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, "0")).join("-");
+            const name = toDeviceName(this.info.deviceName || this.cfg.name || "MCU").replace(/[^\w-]+/g, "_");
+            downloadText(buildSettingsText(this.info), name + "_" + date + ".txt");
+        }
+        else
+        {
+            this.sys("Datei nicht gespeichert: die MCU antwortet nicht", "err");
+        }
+    }
+
+    async onSettingsFileChosen()
+    {
+        const file = this.fileInput.files[0];
+        if(file)
+        {
+            const text = await file.text();
+            // Dieselbe Datei soll sich nach einer Aenderung erneut laden lassen
+            this.fileInput.value = "";
+            await this.loadSettingsText(text, file.name);
+        }
+    }
+
+    async loadSettingsText(text, fileName)
+    {
+        const parsed = parseSettingsText(text);
+        this.clearSettingsFile();
+        if(0 < parsed.errors.length)
+        {
+            this.showFileResult(["Nichts übertragen, " + fileName + " ist fehlerhaft:", ...parsed.errors], "err");
+        }
+        else if(!(await this.readSettings()))
+        {
+            this.showFileResult(["Die MCU antwortet nicht."], "err");
+        }
+        else
+        {
+            this.fileValues = parsed.values;
+            this.showSettingsDiff(fileName);
+        }
+    }
+
+    clearSettingsFile()
+    {
+        this.fileValues = null;
+        this.fileResult.replaceChildren();
+    }
+
+    showFileResult(lines, cls)
+    {
+        this.fileResult.replaceChildren(...lines.map(line => el("div", { className: "note" + (("err" === cls) ? "" : " info"), textContent: line })));
+    }
+
+    settingsDiff()
+    {
+        return diffSettings(this.fileValues, this.info);
+    }
+
+    showSettingsDiff(fileName)
+    {
+        const diff = this.settingsDiff();
+        if((!this.caps.name) && this.fileValues.has("name"))
+        {
+            this.showFileResult(["Die Datei enthält einen Namen, dafür braucht die MCU BPLC_HAL 2.9.1. Zeile \"name\" entfernen oder Firmware aktualisieren."], "err");
+        }
+        else if(0 === diff.length)
+        {
+            this.showFileResult([fileName + ": keine Unterschiede, die MCU hat diese Einstellungen schon."]);
+        }
+        else
+        {
+            const show = value => ((undefined === value) ? "?" : (value || "(leer)"));
+            const rows = diff.map(item => el("div", { className: "toggle-row" },
+                [el("span", { textContent: item.entry.label }), el("span", { className: "setting-value", textContent: show(item.from) + " \u2192 " + show(item.to) })]));
+            const btnTransfer = el("button", { className: "primary", textContent: "Auf MCU übertragen" });
+            btnTransfer.addEventListener("click", () => this.transferSettings());
+            const btnCancel = el("button", { textContent: "Verwerfen" });
+            btnCancel.addEventListener("click", () => this.clearSettingsFile());
+            const rebootText = diff.some(item => item.entry.isReboot) ? " Die MCU startet danach neu." : "";
+            this.fileResult.replaceChildren(el("div", { className: "hint", textContent: fileName + ": " + diff.length + " Unterschied(e)." + rebootText }),
+                                            el("div", { className: "toggles" }, rows), el("div", { className: "row" }, [btnTransfer, btnCancel]));
+        }
+    }
+
+    async transferSettings()
+    {
+        if((null !== this.fileValues) && (!this.isTransferring))
+        {
+            this.isTransferring = true;
+            const values = this.fileValues;
+            this.showFileResult(["Übertrage \u2026"]);
+            try
+            {
+                const problem = await this.sendSettings(values);
+                if(problem)
+                {
+                    this.showFileResult([problem], "err");
+                }
+                else
+                {
+                    const rest = diffSettings(values, this.info);
+                    this.showFileResult((0 === rest.length) ? ["Übernommen und kontrolliert."]
+                        : ["Nicht übernommen: " + rest.map(item => item.entry.label + " ist " + (item.from || "leer") + " statt " + (item.to || "leer")).join(", ")],
+                        (0 === rest.length) ? "" : "err");
+                }
+            }
+            finally
+            {
+                this.isTransferring = false;
+                this.fileValues = null;
+            }
+        }
+    }
+
+    /** Sendet die Unterschiede und liest neu aus. Liefert einen Fehlertext oder "". */
+    async sendSettings(values)
+    {
+        let problem = "";
+        // Die Firmware kennt nur Umschalten, der Stand muss daher frisch sein
+        if(await this.readSettings())
+        {
+            const diff = diffSettings(values, this.info);
+            const isRebootExpected = diff.some(item => item.entry.isReboot);
+            const bootCount = this.bootCount;
+            for(const item of diff)
+            {
+                this.sendSetting(item);
+                await wait(COMMAND_GAP_MS);
+            }
+            const waitUntil = Date.now() + (isRebootExpected ? REBOOT_WAIT_MS : 0);
+            while((bootCount === this.bootCount) && (waitUntil > Date.now()))
+            {
+                await wait(COMMAND_GAP_MS);
+            }
+            // Nach einem Neustart liest das Tool von selbst. Ohne laufenden Knoten gilt eine neue Adresse ohne Neustart.
+            const isRead = (bootCount !== this.bootCount) ? await this.waitForSettings(SETTINGS_AFTER_BOOT_MS) : await this.readSettings();
+            problem = isRead ? "" : "Gesendet, aber nicht kontrolliert: die MCU antwortet nicht. Einstellungen bitte neu lesen.";
+        }
+        else
+        {
+            problem = "Nichts übertragen: die MCU antwortet nicht.";
+        }
+        return problem;
+    }
+
+    sendSetting(item)
+    {
+        if(undefined !== item.entry.toggle)
+        {
+            this.sendCommand(item.entry.toggle, 0, item.entry.label);
+        }
+        else if("name" === item.entry.key)
+        {
+            // Die Datei ersetzt auch eine ungespeicherte Eingabe
+            this.isNameEdited = false;
+            this.sendText(item.to ? ("#NAME " + item.to) : "#NAME");
+        }
+        else if("mcu" === item.entry.key)
+        {
+            this.sendCommand(KEY.DEFINE_MCU, MCU_TYPES.find(type => type.label === item.to).payload, "MCU " + item.to);
+        }
+        else
+        {
+            this.sendCommand(KEY.SET_ADDRESS, Number(item.to), "Adresse " + item.to);
+        }
     }
 
     writeOutput(card, channel, value, value2)
@@ -2472,6 +2857,16 @@ class McuPanel
             this.tasksPending.push({ name: match[1], core: match[2], prio: Number(match[3]), cycles: Number(match[4]),
                                      avg: Number(match[5]), max: Number(match[6]), stack: Number(match[7]) });
         }
+        else if((match = /^#NAME OK ?(.*)$/.exec(line)))
+        {
+            this.isNameEdited = false;
+            this.onDeviceName(match[1].trim());
+            this.sys(match[1] ? "Name in der MCU gespeichert" : "Name in der MCU gelöscht");
+        }
+        else if((match = /^#NAME ERR (\S+)/.exec(line)))
+        {
+            this.sys("Name nicht gespeichert: " + (NAME_ERRORS[match[1]] || match[1]), "err");
+        }
         else if((match = /^#DIAG ERR (\S+)/.exec(line)))
         {
             this.showNote(DIAG_ERRORS[match[1]] || ("Diagnose: " + match[1]));
@@ -2517,6 +2912,7 @@ class McuPanel
         else if(/^-->\s*SETUP BPLC SYSTEM/.test(line))
         {
             this.sys("MCU startet neu");
+            this.bootCount++;
             this.onDeviceBoot();
         }
         else if((match = /^-->\s*(\w+rev[A-Z])\((\d+)\) ADDED TO (\S+)/.exec(line)))
@@ -2630,6 +3026,25 @@ class McuPanel
         else
         {
             // Keine Zustandsmeldung
+        }
+
+        const nameMatch = /^Device name:\s*(.*)$/.exec(line);
+        if(nameMatch)
+        {
+            this.onDeviceName(nameMatch[1].trim());
+        }
+        else if(/^network conncetion observed:/.test(line))
+        {
+            // Firmware vor 2.9.1 meldet keinen Namen
+            this.caps.name = (undefined !== this.info.deviceName);
+            this.renderName();
+            const waiters = this.settingsWaiters;
+            this.settingsWaiters = [];
+            waiters.forEach(resolve => resolve());
+        }
+        else
+        {
+            // Andere Zeile
         }
 
         // Letzte Zeile der Einstellungen
@@ -2782,6 +3197,7 @@ class McuPanel
         {
             button.disabled = (!this.isConnected);
         }
+        this.renderName();
         this.renderMode();
         this.renderErrors();
         this.renderNetwork();
@@ -3574,11 +3990,7 @@ class McuPanel
     saveLog()
     {
         const text = [...this.logView.children].map(line => line.textContent).join("\r\n");
-        const link = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })),
-                               download: "bplc_" + (this.cfg.name || "mcu").replace(/\W+/g, "_") + "_"
-                                         + new Date().toISOString().replace(/[:.]/g, "-") + ".log" });
-        link.click();
-        URL.revokeObjectURL(link.href);
+        downloadText(text, "bplc_" + (this.cfg.name || "mcu").replace(/\W+/g, "_") + "_" + new Date().toISOString().replace(/[:.]/g, "-") + ".log");
     }
 }
 

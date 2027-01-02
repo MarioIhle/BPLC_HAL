@@ -101,6 +101,7 @@ class BPLC_extensionCardManager: public BPLC_moduleErrorInterface, private BPLC_
     void                startCurrentTuningMot11             (const e_EC_ADDR_t ADDR);
     void                enableECDebugOutput                 ();
     void                printExtensionCards                 ();
+    uint8_t             getExtensionCardCount               ();     //Ohne MCU11
     //Simulation: Karten ausser der MCU11 virtuell anlegen, nur vor dem ersten addNewExtensionCard wirksam
     void                setSimulation                       (const bool IS_SIMULATION){this->isSimulation = IS_SIMULATION;}
     //Diagnose und IO-Abfrage
